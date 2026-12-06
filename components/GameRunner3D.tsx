@@ -6,14 +6,16 @@ import { GameInfo } from '@/lib/games';
 import { loadGame } from '@/lib/games/registry';
 import { BotDifficulty } from '@/lib/bots';
 import { sound } from '@/lib/sound';
+import GameShell from '@/components/game/GameShell';
 
 interface GameRunnerProps {
   game: GameInfo;
   autoStart?: boolean;
+  highScore?: number;
   onDone?: (score: number) => void;
 }
 
-export default function GameRunner3D({ game, autoStart = false, onDone }: GameRunnerProps) {
+export default function GameRunner3D({ game, autoStart = false, highScore, onDone }: GameRunnerProps) {
   const [isPlaying, setIsPlaying] = useState(autoStart);
   const [selectedDifficulty, setSelectedDifficulty] = useState<BotDifficulty>('Medium');
   const [gameMode, setGameMode] = useState<'solo' | 'friends' | 'matchmaking'>('solo');
@@ -139,10 +141,12 @@ export default function GameRunner3D({ game, autoStart = false, onDone }: GameRu
   const ActiveGame = loadGame(game.slug) ?? loadGame('jump-rush');
 
   return (
-    <div className="relative w-full rounded-3xl overflow-hidden shadow-xl bg-ink">
-      {ActiveGame && (
-        <ActiveGame onDone={handleFinish} botDifficulty={selectedDifficulty} />
-      )}
-    </div>
+    <GameShell gameName={game.name} highScore={highScore} onComplete={handleFinish}>
+      <div className="relative w-full h-full rounded-3xl overflow-hidden shadow-xl bg-ink">
+        {ActiveGame && (
+          <ActiveGame onDone={handleFinish} botDifficulty={selectedDifficulty} />
+        )}
+      </div>
+    </GameShell>
   );
 }

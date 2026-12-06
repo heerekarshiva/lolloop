@@ -1,14 +1,20 @@
 'use client';
 
-import React, { useRef, useState, useEffect } from 'react';
+import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import ThreeCanvas from '../3d/ThreeCanvas';
-import { createParticleBurst } from '../3d/models';
+import GameShell, { GameShellContext } from '@/components/game/GameShell';
+import { createGameScene, type SceneContext } from '@/lib/engine/scene';
+import { createFSM } from '@/lib/engine/fsm';
+import { screenShake, hitStop, easeCameraTo } from '@/lib/engine/vfx';
+import { loadCharacter, type LoadedCharacter } from '@/lib/characters';
 import { sound } from '@/lib/sound';
 
 interface Props {
   onDone: (score: number) => void;
 }
+
+type MatchState = 'menu' | 'countdown' | 'playing' | 'paused' | 'gameover' | 'results';
+type MatchEvent = 'READY' | 'START' | 'PAUSE' | 'RESUME' | 'FINISH' | 'SHOW_RESULTS' | 'RESET';
 
 const TAUNTS = [
   "Don't you dare touch me!",
@@ -19,180 +25,339 @@ const TAUNTS = [
   'Almost there... resist the temptation!',
 ];
 
-export default function DontPressIt3D({ onDone }: Props) {
+const TARGET_SECONDS = 30;
+
+function DontPressItInner({ onDone }: Props) {
+  const shell = useContext(GameShellContext);
+  const hostRef = useRef<HTMLDivElement>(null);
+
   const [secondsResisted, setSecondsResisted] = useState(0);
   const [tauntIndex, setTauntIndex] = useState(0);
   const [wasPressed, setWasPressed] = useState(false);
   const [gameWon, setGameWon] = useState(false);
+  const [matchState, setMatchState] = useState<MatchState>('menu');
 
-  const stateRef = useRef({
-    buttonMesh: null as THREE.Mesh | null,
-    scene: null as THREE.Scene | null,
-    particles: [] as { update: (dt: number) => boolean }[],
+  const fsmRef = useRef(
+    createFSM<MatchState, MatchEvent>({
+      initial: 'menu',
+      transitions: {
+        menu: { READY: 'countdown', START: 'playing' },
+        countdown: { START: 'playing', RESET: 'menu' },
+        playing: { PAUSE: 'paused', FINISH: 'gameover', RESET: 'countdown' },
+        paused: { RESUME: 'playing', FINISH: 'gameover', RESET: 'countdown' },
+        gameover: { SHOW_RESULTS: 'results', RESET: 'countdown' },
+        results: { RESET: 'countdown' },
+      },
+    })
+  );
+
+  const rtRef = useRef<{
+    ctx: SceneContext | null;
+    buttonMesh: THREE.Mesh | null;
+    ember: LoadedCharacter | null;
+    elapsedPlaying: number;
+    seconds: number;
+    pressed: boolean;
+    won: boolean;
+    disposed: boolean;
+    endTimeout: ReturnType<typeof setTimeout> | null;
+  }>({
+    ctx: null,
+    buttonMesh: null,
+    ember: null,
+    elapsedPlaying: 0,
+    seconds: 0,
+    pressed: false,
+    won: false,
+    disposed: false,
+    endTimeout: null,
   });
 
-  const initGame = ({ scene }: { scene: THREE.Scene }) => {
-    stateRef.current.scene = scene;
-    scene.background = new THREE.Color(0x18181b);
-
-    const ambient = new THREE.AmbientLight(0xffffff, 0.85);
-    const dir = new THREE.DirectionalLight(0xffb800, 1.4);
-    dir.position.set(5, 12, 10);
-    scene.add(ambient, dir);
-
-    // Marble Pedestal Stand
-    const standGeo = new THREE.CylinderGeometry(2.0, 2.5, 3.5, 24);
-    const standMat = new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.4 });
-    const stand = new THREE.Mesh(standGeo, standMat);
-    stand.position.y = -1.2;
-    scene.add(stand);
-
-    // Giant Shiny Red Forbidden Button
-    const btnGeo = new THREE.CylinderGeometry(1.4, 1.4, 0.6, 32);
-    const btnMat = new THREE.MeshStandardMaterial({
-      color: 0xd50000,
-      emissive: 0xff1744,
-      emissiveIntensity: 0.4,
-      roughness: 0.1,
-      metalness: 0.2,
-    });
-    const btn = new THREE.Mesh(btnGeo, btnMat);
-    btn.position.y = 0.8;
-    scene.add(btn);
-    stateRef.current.buttonMesh = btn;
-  };
-
-  const pressButton = () => {
-    if (wasPressed || gameWon) return;
-    setWasPressed(true);
-    sound.playHit();
-    sound.playLose();
-
-    if (stateRef.current.scene) {
-      stateRef.current.particles.push(
-        createParticleBurst(stateRef.current.scene, new THREE.Vector3(0, 0.8, 0), 0xd50000, 35)
-      );
+  const resetMatch = useCallback(() => {
+    const rt = rtRef.current;
+    if (rt.endTimeout) {
+      clearTimeout(rt.endTimeout);
+      rt.endTimeout = null;
     }
-    onDone(secondsResisted * 50);
-  };
-
-  // 30 seconds resistance countdown
-  useEffect(() => {
-    if (wasPressed || gameWon) return;
-    const interval = setInterval(() => {
-      setSecondsResisted((s) => {
-        const nextSec = s + 1;
-        setTauntIndex(Math.floor(nextSec / 5) % TAUNTS.length);
-
-        if (nextSec >= 30) {
-          setGameWon(true);
-          sound.playWin();
-          clearInterval(interval);
-          onDone(1500);
-        }
-        return nextSec;
-      });
-    }, 1000);
-
-    return () => clearInterval(interval);
-  }, [wasPressed, gameWon]);
-
-  const onFrame = (dt: number, time: number) => {
-    const s = stateRef.current;
-    const delta = Math.min(dt, 0.05);
-
-    // Button personality wiggle & pulse
-    if (s.buttonMesh && !wasPressed) {
-      s.buttonMesh.position.y = 0.8 + Math.sin(time * 6) * 0.05;
-      s.buttonMesh.rotation.z = Math.sin(time * 4) * 0.04;
+    rt.elapsedPlaying = 0;
+    rt.seconds = 0;
+    rt.pressed = false;
+    rt.won = false;
+    if (rt.buttonMesh) {
+      rt.buttonMesh.position.y = 0.85;
     }
-
-    s.particles = s.particles.filter((p) => p.update(delta));
-  };
-
-  const restart = () => {
+    rt.ember?.controller.play('idle');
     setSecondsResisted(0);
     setTauntIndex(0);
     setWasPressed(false);
     setGameWon(false);
-  };
+  }, []);
+
+  // Sync GameShell phase with FSM
+  useEffect(() => {
+    const fsm = fsmRef.current;
+    if (!shell) return;
+    if (shell.phase === 'countdown') {
+      if (fsm.state === 'menu') fsm.send('READY');
+      else if (fsm.state !== 'countdown') {
+        fsm.send('RESET');
+        resetMatch();
+      }
+      setMatchState(fsm.state);
+    } else if (shell.phase === 'playing') {
+      if (fsm.state === 'countdown' || fsm.state === 'menu') fsm.send('START');
+      else if (fsm.state === 'paused') fsm.send('RESUME');
+      setMatchState(fsm.state);
+    } else if (shell.phase === 'paused') {
+      fsm.send('PAUSE');
+      setMatchState(fsm.state);
+    } else if (shell.phase === 'gameover') {
+      fsm.send('FINISH');
+      setMatchState(fsm.state);
+    } else if (shell.phase === 'results') {
+      fsm.send('SHOW_RESULTS');
+      setMatchState(fsm.state);
+    }
+  }, [shell?.phase, shell, resetMatch]);
+
+  const finishGame = useCallback(
+    (won: boolean, scoreVal: number) => {
+      const rt = rtRef.current;
+      fsmRef.current.send('FINISH');
+      setMatchState(fsmRef.current.state);
+      shell?.setScore(scoreVal);
+      rt.endTimeout = setTimeout(() => {
+        if (!rt.disposed) {
+          shell?.endGame(scoreVal, won);
+          onDone(scoreVal);
+        }
+      }, 950);
+    },
+    [onDone, shell]
+  );
+
+  const pressButton = useCallback(() => {
+    const rt = rtRef.current;
+    if (rt.pressed || rt.won || fsmRef.current.state !== 'playing') return;
+    rt.pressed = true;
+    setWasPressed(true);
+    sound.playHit();
+    sound.playLose();
+
+    if (rt.buttonMesh) {
+      rt.buttonMesh.position.y = 0.68;
+    }
+    rt.ember?.controller.play('hit');
+
+    if (rt.ctx) {
+      rt.ctx.vfx.emit({
+        position: new THREE.Vector3(0, 1.0, 0),
+        count: 50,
+        color: [0xff1744, 0xff5722, 0xffb800],
+        speed: 6.5,
+        lifetime: 1.0,
+      });
+      screenShake(rt.ctx.camera, 0.35, 350);
+    }
+    void hitStop(45);
+    finishGame(false, rt.seconds);
+  }, [finishGame]);
+
+  // 3D Scene setup
+  useEffect(() => {
+    const container = hostRef.current;
+    if (!container) return;
+
+    const rt = rtRef.current;
+    rt.disposed = false;
+    const camGoal = new THREE.Vector3(0, 3.8, 6.2);
+    const camLook = new THREE.Vector3(0, 0.9, 0);
+
+    const setup = async () => {
+      const ctx = await createGameScene({
+        container,
+        preset: 'neon',
+        cameraPos: [0, 3.8, 6.2],
+        cameraTarget: [0, 0.9, 0],
+        onUpdate(dt, state) {
+          rt.ember?.update(dt);
+
+          if (fsmRef.current.state === 'playing' && !rt.pressed && !rt.won) {
+            rt.elapsedPlaying += dt;
+            const nextSec = Math.min(TARGET_SECONDS, Math.floor(rt.elapsedPlaying));
+            if (nextSec !== rt.seconds) {
+              rt.seconds = nextSec;
+              setSecondsResisted(nextSec);
+              setTauntIndex(Math.floor(nextSec / 5) % TAUNTS.length);
+              shell?.setScore(nextSec);
+
+              if (nextSec >= TARGET_SECONDS) {
+                rt.won = true;
+                setGameWon(true);
+                sound.playWin();
+                rt.ember?.controller.play('win');
+                ctx.vfx.emit({
+                  position: new THREE.Vector3(0, 1.5, 0),
+                  count: 60,
+                  color: [0xffb800, 0x22c55e, 0x38bdf8],
+                  speed: 6,
+                  lifetime: 1.2,
+                });
+                finishGame(true, TARGET_SECONDS);
+              }
+            }
+
+            if (rt.buttonMesh) {
+              const urgency = 1 + rt.seconds * 0.12;
+              rt.buttonMesh.position.y = 0.85 + Math.sin(state.time * 5 * urgency) * 0.04;
+              rt.buttonMesh.rotation.z = Math.sin(state.time * 3.5) * 0.04;
+            }
+          } else if (rt.pressed) {
+            camGoal.set(0, 3.2, 5.4);
+            easeCameraTo(ctx.camera, camGoal, camLook, dt, 4);
+          }
+        },
+      });
+
+      if (rt.disposed) {
+        ctx.dispose();
+        return;
+      }
+      rt.ctx = ctx;
+
+      // Arena floor
+      const floor = new THREE.Mesh(
+        new THREE.CylinderGeometry(5.5, 6, 0.3, 36),
+        new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.55, metalness: 0.3 })
+      );
+      floor.position.y = -0.15;
+      floor.receiveShadow = true;
+      ctx.scene.add(floor);
+
+      // Beveled pedestal
+      const stand = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.55, 1.9, 1.5, 32),
+        new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.3, metalness: 0.65 })
+      );
+      stand.position.y = 0.05;
+      stand.castShadow = true;
+      stand.receiveShadow = true;
+      ctx.scene.add(stand);
+
+      // Trim ring
+      const trim = new THREE.Mesh(
+        new THREE.TorusGeometry(1.56, 0.07, 12, 36),
+        new THREE.MeshStandardMaterial({
+          color: 0xffb800,
+          emissive: 0xff9800,
+          emissiveIntensity: 0.35,
+          metalness: 0.85,
+          roughness: 0.2,
+        })
+      );
+      trim.rotation.x = Math.PI / 2;
+      trim.position.y = 0.78;
+      ctx.scene.add(trim);
+
+      // Glossy red forbidden button
+      const btn = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.15, 1.25, 0.45, 36),
+        new THREE.MeshPhysicalMaterial({
+          color: 0xd50000,
+          emissive: 0xff1744,
+          emissiveIntensity: 0.5,
+          roughness: 0.12,
+          metalness: 0.15,
+          clearcoat: 1.0,
+        })
+      );
+      btn.position.y = 0.85;
+      btn.castShadow = true;
+      ctx.scene.add(btn);
+      rt.buttonMesh = btn;
+
+      // Signature hero Ember standing next to pedestal
+      const ember = await loadCharacter('ember', 0.95);
+      if (rt.disposed) {
+        ember.dispose();
+        return;
+      }
+      ember.group.position.set(-2.7, 0, 0.4);
+      ember.group.rotation.y = Math.PI / 3;
+      ctx.scene.add(ember.group);
+      rt.ember = ember;
+
+      // Direct 3D button raycast
+      const raycaster = new THREE.Raycaster();
+      const pointer = new THREE.Vector2();
+      const onPointerDown = (e: PointerEvent) => {
+        if (!rt.buttonMesh || fsmRef.current.state !== 'playing') return;
+        const rect = ctx.renderer.domElement.getBoundingClientRect();
+        pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+        raycaster.setFromCamera(pointer, ctx.camera);
+        if (raycaster.intersectObject(rt.buttonMesh).length > 0) {
+          pressButton();
+        }
+      };
+      ctx.renderer.domElement.addEventListener('pointerdown', onPointerDown);
+
+      shell?.setLoadingDone();
+    };
+
+    void setup();
+
+    return () => {
+      rt.disposed = true;
+      if (rt.endTimeout) clearTimeout(rt.endTimeout);
+      rt.ember?.dispose();
+      rt.ctx?.dispose();
+      rt.ctx = null;
+    };
+  }, [finishGame, pressButton, shell]);
 
   return (
-    <div className="relative w-full h-[520px] rounded-3xl overflow-hidden bg-ink select-none">
-      <ThreeCanvas
-        onInit={initGame}
-        onFrame={onFrame}
-        cameraPos={[0, 4, 6.5]}
-        cameraLookAt={[0, 0.8, 0]}
-      />
+    <div className="relative w-full h-[540px] rounded-3xl overflow-hidden bg-[#05051a] select-none">
+      <div ref={hostRef} className="w-full h-full" />
 
-      {/* Top HUD */}
-      <div className="absolute top-4 inset-x-4 flex justify-between items-center pointer-events-none">
-        <div className="bg-ink/80 backdrop-blur px-4 py-2 rounded-full border border-white/10 text-white font-extrabold text-base">
-          Resistance Timer: <span className="text-marigold font-black">{secondsResisted}s / 30s</span>
-        </div>
-        <div className="bg-ink/80 backdrop-blur px-4 py-2 rounded-full border border-white/10 text-white font-extrabold text-sm">
-          DO NOT PRESS THE BUTTON!
+      {/* Top Timer Banner */}
+      <div className="absolute top-16 inset-x-4 flex justify-center pointer-events-none">
+        <div className="bg-black/65 backdrop-blur px-5 py-2 rounded-full border border-white/10 text-white font-extrabold text-sm">
+          Resist: <span className="text-[#FFB800]">{secondsResisted}s</span> / {TARGET_SECONDS}s
         </div>
       </div>
 
-      {/* Button Whispers Dialogue */}
-      <div className="absolute top-20 inset-x-6 flex flex-col items-center pointer-events-none">
-        <div className="bg-zinc-900/90 text-white px-6 py-3 rounded-2xl border border-white/15 text-center shadow-xl max-w-sm w-full">
-          <p className="text-xs uppercase font-bold text-red-400 tracking-widest">The Button Whispers</p>
-          <p className="text-base font-black text-white mt-0.5">{TAUNTS[tauntIndex]}</p>
+      {/* Button Whispers */}
+      <div className="absolute top-28 inset-x-6 flex justify-center pointer-events-none">
+        <div className="bg-zinc-900/90 text-white px-5 py-2.5 rounded-2xl border border-white/15 text-center shadow-xl max-w-sm w-full">
+          <p className="text-[10px] uppercase font-bold text-red-400 tracking-widest">
+            The Button Whispers
+          </p>
+          <p className="text-sm font-black text-white mt-0.5">{TAUNTS[tauntIndex]}</p>
         </div>
       </div>
 
-      {/* The Forbidden Press Zone */}
-      <div className="absolute bottom-10 inset-x-0 flex justify-center pointer-events-auto">
+      {/* Temptation CTA */}
+      <div className="absolute bottom-8 inset-x-0 flex justify-center pointer-events-auto">
         <button
+          type="button"
+          disabled={wasPressed || gameWon || matchState !== 'playing'}
           onClick={pressButton}
-          className="px-8 py-3.5 rounded-full bg-red-600/80 hover:bg-red-500 text-white font-black text-base shadow-lg border border-red-400 active:scale-95 transition"
+          className="px-8 py-3.5 rounded-full bg-red-600/90 hover:bg-red-500 disabled:opacity-50 text-white font-black text-base shadow-lg border border-red-400 active:scale-95 transition"
         >
-          I CAN'T RESIST... (PRESS ME) 🔴
+          I CAN&apos;T RESIST... (PRESS ME) 🔴
         </button>
       </div>
-
-      {/* Pressed Chaos Modal */}
-      {wasPressed && (
-        <div
-          className="absolute inset-0 bg-ink/90 backdrop-blur flex flex-col items-center justify-center text-white z-20"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div className="text-5xl mb-2">💥🔴🚨</div>
-          <h2 className="text-3xl font-extrabold tracking-tight">YOU PRESSED IT!</h2>
-          <p className="text-xl font-bold mt-2">
-            You lasted <span className="text-marigold">{secondsResisted} seconds</span> before cracking!
-          </p>
-          <button
-            onClick={restart}
-            className="mt-6 px-8 py-3.5 bg-marigold text-ink rounded-full font-extrabold text-lg hover:scale-105 active:scale-95 transition"
-          >
-            Try Resisting Again
-          </button>
-        </div>
-      )}
-
-      {/* Won Modal */}
-      {gameWon && (
-        <div
-          className="absolute inset-0 bg-ink/90 backdrop-blur flex flex-col items-center justify-center text-white z-20"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div className="text-5xl mb-2">🧘‍♂️🏆✨</div>
-          <h2 className="text-3xl font-extrabold tracking-tight">Iron Will!</h2>
-          <p className="text-xl font-bold mt-2">
-            You resisted the forbidden button for 30 full seconds!
-          </p>
-          <button
-            onClick={restart}
-            className="mt-6 px-8 py-3.5 bg-marigold text-ink rounded-full font-extrabold text-lg hover:scale-105 active:scale-95 transition"
-          >
-            Play Again
-          </button>
-        </div>
-      )}
     </div>
+  );
+}
+
+export default function DontPressIt3D(props: Props) {
+  const existingShell = useContext(GameShellContext);
+  if (existingShell) return <DontPressItInner {...props} />;
+  return (
+    <GameShell gameName="Don't Press It" onComplete={props.onDone}>
+      <DontPressItInner {...props} />
+    </GameShell>
   );
 }

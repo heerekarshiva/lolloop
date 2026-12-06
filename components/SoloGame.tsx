@@ -7,7 +7,6 @@ import { addScore, best, readScores, writeScores } from '@/lib/guest';
 import { fmt, type GameInfo } from '@/lib/games';
 import { configured, createClient } from '@/lib/supabase/client';
 import GameRunner3D from '@/components/GameRunner3D';
-import GameShell from '@/components/game/GameShell';
 
 export default function SoloGame({
   game,
@@ -142,21 +141,16 @@ export default function SoloGame({
     );
   }
 
-  // Wrap GameRunner3D inside GameShell for fullscreen prompt, countdown, HUD, pause
+  // GameRunner3D wraps the active 3D viewport in GameShell once launched
   return (
     <div className="w-full">
-      <GameShell
+      <GameRunner3D
         key={run}
-        gameName={game.name}
-        onComplete={finish}
-      >
-        <GameRunner3D
-          key={run}
-          game={game}
-          onDone={finish}
-          autoStart={stage === 'playing'}
-        />
-      </GameShell>
+        game={game}
+        highScore={pb}
+        onDone={finish}
+        autoStart={stage === 'playing'}
+      />
     </div>
   );
 }

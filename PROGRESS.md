@@ -20,8 +20,12 @@
 
 ## Game Migration Batches (5 games per batch)
 ### Batch 1
-- [ ] Tic Tac Toe Battle (`tic-tac-toe` / `TicTacToeBattle3D.tsx`)
-- [ ] Don't Press It (`dont-press-it` / `DontPressIt3D.tsx`)
-- [ ] Tap War (`tap-war` / `TapWar3D.tsx`)
-- [ ] Reaction Master (`reaction-master` / `ReactionMaster3D.tsx`)
-- [ ] Memory Match (`memory-match` / `MemoryMatch3D.tsx`)
+- [x] Tic Tac Toe Battle (`tic-tac-toe` / `TicTacToeBattle3D.tsx`)
+- [x] Don't Press It (`dont-press-it` / `DontPressIt3D.tsx`)
+- [x] Tap War (`tap-war` / `TapWar3D.tsx`)
+- [x] Reaction Master (`reaction-master` / `ReactionMaster3D.tsx`)
+- [x] Memory Match (`memory-match` / `MemoryMatch3D.tsx`)
+- [x] `CREDITS.md`
+
+### Remaining
+- [ ] Migrate remaining 45 games in 5-game batches (using Batch 1 + `GameShell` + `createGameScene` + `lib/characters`)
