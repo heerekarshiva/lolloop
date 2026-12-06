@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
-import { GAMES, GameInfo } from '@/lib/games';
+import { GAMES, type GameInfo } from '@/lib/games';
+import { createRNG } from '@/lib/engine/rng';
 import GameArt3D from '@/components/GameArt3D';
 import GameRunner3D from '@/components/GameRunner3D';
 import { sound } from '@/lib/sound';
@@ -13,33 +14,45 @@ export default function Feed() {
   const [playingIndex, setPlayingIndex] = useState<number | null>(null);
   const [likes, setLikes] = useState<string[]>([]);
   const containerRef = useRef<HTMLDivElement>(null);
+  const sectionRefs = useRef<Array<HTMLElement | null>>([]);
 
-  // Initialize feed with shuffled games
   useEffect(() => {
-    const shuffled = [...GAMES].sort(() => Math.random() - 0.5);
-    setItems(shuffled);
+    const rng = createRNG();
+    setItems(rng.shuffle(GAMES));
 
     try {
-      const savedLikes = JSON.parse(localStorage.getItem('lolloop:likes') || '[]');
-      setLikes(savedLikes);
-    } catch {}
+      const savedLikes = JSON.parse(localStorage.getItem('lolloop:likes') || '[]') as string[];
+      if (Array.isArray(savedLikes)) setLikes(savedLikes);
+    } catch {
+      /* ignore storage errors */
+    }
   }, []);
 
-  // Intersection observer to track active full-screen card
-  const observe = useCallback((el: HTMLElement | null, index: number) => {
-    if (!el) return;
+  // Track active full-screen card with a single properly cleaned-up IntersectionObserver
+  useEffect(() => {
+    const root = containerRef.current;
+    if (!root || items.length === 0) return;
+
     const obs = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          setActive(index);
-          setPlayingIndex(null);
-          // Auto switch music soundtrack to matching game theme
-          sound.playMusic(items[index]?.theme || 'arcade');
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            const idxAttr = entry.target.getAttribute('data-feed-index');
+            const idx = idxAttr ? Number(idxAttr) : 0;
+            setActive(idx);
+            setPlayingIndex(null);
+            sound.playMusic(items[idx]?.theme || 'arcade');
+          }
         }
       },
-      { root: containerRef.current, threshold: 0.6 }
+      { root, threshold: 0.6 }
     );
-    obs.observe(el);
+
+    sectionRefs.current.forEach((el) => {
+      if (el) obs.observe(el);
+    });
+
+    return () => obs.disconnect();
   }, [items]);
 
   const toggleLike = (slug: string) => {
@@ -48,7 +61,9 @@ export default function Feed() {
     setLikes(updated);
     try {
       localStorage.setItem('lolloop:likes', JSON.stringify(updated));
-    } catch {}
+    } catch {
+      /* ignore */
+    }
     sound.playScore();
   };
 
@@ -62,7 +77,9 @@ export default function Feed() {
         await navigator.clipboard.writeText(`${text} ${url}`);
         sound.playScore();
       }
-    } catch {}
+    } catch {
+      /* ignore */
+    }
   };
 
   return (
@@ -73,20 +90,40 @@ export default function Feed() {
     >
       {items.map((game, idx) => (
         <section
-          key={`${game.slug}-${idx}`}
-          ref={(el) => observe(el, idx)}
+          key={game.slug}
+          ref={(el) => {
+            sectionRefs.current[idx] = el;
+          }}
+          data-feed-index={idx}
           className="relative h-[100dvh] w-full snap-start snap-always overflow-hidden flex flex-col justify-end"
         >
-          {/* Background 3D Artwork (Rendered for active card and neighbor cards) */}
+          {/* Full-bleed Game Artwork Backdrop */}
           {Math.abs(idx - active) <= 1 && (
-            <div className="absolute inset-0 z-0">
+            <div className="absolute inset-0 z-0 opacity-55 scale-105 blur-[1px]">
               <GameArt3D game={game} />
             </div>
           )}
 
           {/* Gradients */}
-          <div className="absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-black/60 to-transparent z-10 pointer-events-none" />
-          <div className="absolute inset-x-0 bottom-0 h-80 bg-gradient-to-t from-black/90 via-black/40 to-transparent z-10 pointer-events-none" />
+          <div className="absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-black/65 to-transparent z-10 pointer-events-none" />
+          <div className="absolute inset-x-0 bottom-0 h-96 bg-gradient-to-t from-black/95 via-black/55 to-transparent z-10 pointer-events-none" />
+
+          {/* Framed Game Poster Image Preview in Feed */}
+          {playingIndex !== idx && Math.abs(idx - active) <= 1 && (
+            <div className="relative z-15 flex-1 flex items-center justify-center px-6 pt-16 pb-4 pointer-events-none">
+              <div
+                className="relative w-56 sm:w-64 aspect-[2/3] rounded-3xl overflow-hidden border-2 border-white/20 shadow-[0_24px_60px_rgba(0,0,0,0.65)] transition-transform duration-300"
+                style={{ boxShadow: `0 20px 55px -12px ${game.accentColor}66` }}
+              >
+                <GameArt3D game={game} />
+                <div className="absolute bottom-3 inset-x-3 rounded-xl bg-black/65 backdrop-blur-sm px-3 py-1.5 text-center border border-white/10">
+                  <span className="text-[11px] font-black uppercase tracking-wider text-marigold">
+                    {game.category} · 3D Game
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Active In-Feed 3D Gameplay Overlay */}
           {playingIndex === idx ? (
@@ -103,9 +140,9 @@ export default function Feed() {
             </div>
           ) : (
             /* Bottom Card Metadata & Actions */
-            <div className="relative z-20 flex items-end justify-between p-6 pb-12 max-w-4xl mx-auto w-full gap-4 text-white">
+            <div className="relative z-20 flex items-end justify-between p-6 pb-10 max-w-4xl mx-auto w-full gap-4 text-white">
               <div className="space-y-2 max-w-md">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="px-3 py-1 rounded-full bg-marigold text-ink text-xs font-black uppercase tracking-wider">
                     {game.category}
                   </span>
@@ -148,7 +185,7 @@ export default function Feed() {
                 <button
                   onClick={() => toggleLike(game.slug)}
                   aria-label="Like game"
-                  className={`w-13 h-13 rounded-full flex flex-col items-center justify-center p-3 backdrop-blur shadow-lg transition active:scale-90 ${
+                  className={`w-12 h-12 rounded-full flex items-center justify-center backdrop-blur shadow-lg transition active:scale-90 ${
                     likes.includes(game.slug)
                       ? 'bg-red-500 text-white'
                       : 'bg-white/20 text-white hover:bg-white/30'
@@ -160,7 +197,7 @@ export default function Feed() {
                 <button
                   onClick={() => shareGame(game)}
                   aria-label="Share game"
-                  className="w-13 h-13 rounded-full bg-white/20 hover:bg-white/30 backdrop-blur flex items-center justify-center p-3 text-white shadow-lg active:scale-90 transition"
+                  className="w-12 h-12 rounded-full bg-white/20 hover:bg-white/30 backdrop-blur flex items-center justify-center text-white shadow-lg active:scale-90 transition"
                 >
                   <span className="text-xl">↗</span>
                 </button>
@@ -168,7 +205,7 @@ export default function Feed() {
                 <button
                   onClick={() => sound.toggleMusic(game.theme)}
                   aria-label="Toggle music"
-                  className="w-13 h-13 rounded-full bg-white/20 hover:bg-white/30 backdrop-blur flex items-center justify-center p-3 text-white shadow-lg active:scale-90 transition"
+                  className="w-12 h-12 rounded-full bg-white/20 hover:bg-white/30 backdrop-blur flex items-center justify-center text-white shadow-lg active:scale-90 transition"
                 >
                   <span className="text-xl">🎵</span>
                 </button>

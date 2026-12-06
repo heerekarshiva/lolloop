@@ -1,203 +1,395 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import ThreeCanvas from '../3d/ThreeCanvas';
-import { createParticleBurst } from '../3d/models';
+import GameShell, { GameShellContext } from '@/components/game/GameShell';
+import { createGameScene, type SceneContext } from '@/lib/engine/scene';
+import { createFSM } from '@/lib/engine/fsm';
+import { screenShake, hitStop } from '@/lib/engine/vfx';
+import { loadCharacter, type LoadedCharacter } from '@/lib/characters';
+import { generateLogicLockPuzzle, type LogicLockPuzzle } from '@/lib/questions/generator';
 import { sound } from '@/lib/sound';
 
 interface Props {
   onDone: (score: number) => void;
 }
 
-export default function LogicLock3D({ onDone }: Props) {
-  // Secret combination: 3 numbers between 0 and 9
-  const [combo] = useState<number[]>([3, 7, 2]);
+type MatchState = 'menu' | 'countdown' | 'playing' | 'paused' | 'gameover' | 'results';
+type MatchEvent = 'READY' | 'START' | 'PAUSE' | 'RESUME' | 'FINISH' | 'SHOW_RESULTS' | 'RESET';
+
+function LogicLockInner({ onDone }: Props) {
+  const shell = useContext(GameShellContext);
+  const hostRef = useRef<HTMLDivElement>(null);
+
+  const [puzzle, setPuzzle] = useState<LogicLockPuzzle>(() => generateLogicLockPuzzle());
   const [currentDial, setCurrentDial] = useState(0);
   const [unlockedDials, setUnlockedDials] = useState<number[]>([]);
-  const [attempts, setAttempts] = useState(0);
-  const [clueText, setClueText] = useState('Rotate dial to match first number (Clue: Odd number < 5)');
-  const [vaultOpen, setVaultOpen] = useState(false);
+  const [vaultsCracked, setVaultsCracked] = useState(0);
+  const [clueFeedback, setClueFeedback] = useState('');
+  const [matchState, setMatchState] = useState<MatchState>('menu');
 
-  const stateRef = useRef({
+  const fsmRef = useRef(
+    createFSM<MatchState, MatchEvent>({
+      initial: 'menu',
+      transitions: {
+        menu: { READY: 'countdown', START: 'playing' },
+        countdown: { START: 'playing', RESET: 'menu' },
+        playing: { PAUSE: 'paused', FINISH: 'gameover', RESET: 'countdown' },
+        paused: { RESUME: 'playing', FINISH: 'gameover', RESET: 'countdown' },
+        gameover: { SHOW_RESULTS: 'results', RESET: 'countdown' },
+        results: { RESET: 'countdown' },
+      },
+    })
+  );
+
+  const rtRef = useRef<{
+    ctx: SceneContext | null;
+    dialMesh: THREE.Group | null;
+    glacio: LoadedCharacter | null;
+    puzzle: LogicLockPuzzle;
+    dialVal: number;
+    dialAngle: number;
+    unlocked: number[];
+    vaults: number;
+    finished: boolean;
+    disposed: boolean;
+    nextTimer: ReturnType<typeof setTimeout> | null;
+    endTimer: ReturnType<typeof setTimeout> | null;
+  }>({
+    ctx: null,
+    dialMesh: null,
+    glacio: null,
+    puzzle,
+    dialVal: 0,
     dialAngle: 0,
-    dialMesh: null as THREE.Group | null,
-    vaultDoorMesh: null as THREE.Group | null,
-    scene: null as THREE.Scene | null,
-    particles: [] as { update: (dt: number) => boolean }[],
+    unlocked: [],
+    vaults: 0,
+    finished: false,
+    disposed: false,
+    nextTimer: null,
+    endTimer: null,
   });
 
-  const initGame = ({ scene }: { scene: THREE.Scene }) => {
-    stateRef.current.scene = scene;
-    scene.background = new THREE.Color(0x18181b);
+  const resetMatch = useCallback(() => {
+    const rt = rtRef.current;
+    if (rt.nextTimer) clearTimeout(rt.nextTimer);
+    if (rt.endTimer) clearTimeout(rt.endTimer);
+    const fresh = generateLogicLockPuzzle();
+    rt.puzzle = fresh;
+    rt.dialVal = 0;
+    rt.dialAngle = 0;
+    rt.unlocked = [];
+    rt.vaults = 0;
+    rt.finished = false;
+    if (rt.dialMesh) rt.dialMesh.rotation.z = 0;
+    rt.glacio?.controller.play('idle');
+    setPuzzle(fresh);
+    setCurrentDial(0);
+    setUnlockedDials([]);
+    setVaultsCracked(0);
+    setClueFeedback(fresh.clues[0]);
+  }, []);
 
-    const ambient = new THREE.AmbientLight(0xffffff, 0.85);
-    const spotlight = new THREE.DirectionalLight(0xffb800, 1.4);
-    spotlight.position.set(5, 12, 10);
-    scene.add(ambient, spotlight);
+  useEffect(() => {
+    setClueFeedback(puzzle.clues[0]);
+  }, [puzzle]);
 
-    // Vault Safe Body
-    const vault = new THREE.Group();
-    const frameGeo = new THREE.BoxGeometry(6.5, 6.5, 2.5);
-    const frameMat = new THREE.MeshStandardMaterial({ color: 0x27272a, metalness: 0.8, roughness: 0.3 });
-    const frame = new THREE.Mesh(frameGeo, frameMat);
-    vault.add(frame);
-
-    // Vault Door
-    const doorGeo = new THREE.CylinderGeometry(2.4, 2.4, 0.4, 32);
-    const doorMat = new THREE.MeshStandardMaterial({ color: 0x3f3f46, metalness: 0.9, roughness: 0.2 });
-    const door = new THREE.Mesh(doorGeo, doorMat);
-    door.rotation.x = Math.PI / 2;
-    door.position.z = 1.3;
-    vault.add(door);
-
-    // Central Tumbler Dial
-    const dial = new THREE.Group();
-    const knobGeo = new THREE.CylinderGeometry(1.0, 1.2, 0.5, 24);
-    const knobMat = new THREE.MeshStandardMaterial({ color: 0xffb800, metalness: 0.9, roughness: 0.1 });
-    const knob = new THREE.Mesh(knobGeo, knobMat);
-    knob.rotation.x = Math.PI / 2;
-    dial.add(knob);
-
-    // Dial Pointer Mark
-    const markGeo = new THREE.ConeGeometry(0.12, 0.35, 8);
-    const markMat = new THREE.MeshBasicMaterial({ color: 0xff1744 });
-    const mark = new THREE.Mesh(markGeo, markMat);
-    mark.position.set(0, 1.1, 0.2);
-    dial.add(mark);
-
-    dial.position.set(0, 0, 1.6);
-    vault.add(dial);
-
-    scene.add(vault);
-    stateRef.current.dialMesh = dial;
-    stateRef.current.vaultDoorMesh = vault;
-  };
-
-  const rotateDial = (dir: -1 | 1) => {
-    if (vaultOpen) return;
-    sound.playTap();
-    const nextVal = (currentDial + dir + 10) % 10;
-    setCurrentDial(nextVal);
-
-    if (stateRef.current.dialMesh) {
-      stateRef.current.dialAngle += dir * (Math.PI / 5);
-      stateRef.current.dialMesh.rotation.z = -stateRef.current.dialAngle;
+  useEffect(() => {
+    const fsm = fsmRef.current;
+    if (!shell) return;
+    if (shell.phase === 'countdown') {
+      if (fsm.state === 'menu') fsm.send('READY');
+      else if (fsm.state !== 'countdown') {
+        fsm.send('RESET');
+        resetMatch();
+      }
+      setMatchState(fsm.state);
+    } else if (shell.phase === 'playing') {
+      if (fsm.state === 'countdown' || fsm.state === 'menu') fsm.send('START');
+      else if (fsm.state === 'paused') fsm.send('RESUME');
+      setMatchState(fsm.state);
+    } else if (shell.phase === 'paused') {
+      fsm.send('PAUSE');
+      setMatchState(fsm.state);
+    } else if (shell.phase === 'gameover') {
+      fsm.send('FINISH');
+      setMatchState(fsm.state);
+    } else if (shell.phase === 'results') {
+      fsm.send('SHOW_RESULTS');
+      setMatchState(fsm.state);
     }
-  };
+  }, [shell?.phase, shell, resetMatch]);
 
-  const submitDigit = () => {
-    if (vaultOpen) return;
-    setAttempts((a) => a + 1);
+  const finishMatch = useCallback(() => {
+    const rt = rtRef.current;
+    if (rt.finished) return;
+    rt.finished = true;
+    fsmRef.current.send('FINISH');
+    setMatchState(fsmRef.current.state);
 
-    const step = unlockedDials.length;
-    if (currentDial === combo[step]) {
+    const finalScore = Math.min(100, rt.vaults);
+    shell?.setScore(finalScore);
+    sound.playWin();
+    rt.glacio?.controller.play('win');
+    rt.endTimer = setTimeout(() => {
+      if (!rt.disposed) {
+        shell?.endGame(finalScore, finalScore > 0);
+        onDone(finalScore);
+      }
+    }, 850);
+  }, [onDone, shell]);
+
+  const rotateDial = useCallback((dir: -1 | 1) => {
+    const rt = rtRef.current;
+    if (rt.finished || fsmRef.current.state !== 'playing') return;
+    sound.playTap();
+    rt.dialVal = (rt.dialVal + dir + 10) % 10;
+    rt.dialAngle += dir * (Math.PI / 5);
+    setCurrentDial(rt.dialVal);
+    if (rt.dialMesh) {
+      rt.dialMesh.rotation.z = -rt.dialAngle;
+    }
+  }, []);
+
+  const submitDigit = useCallback(() => {
+    const rt = rtRef.current;
+    if (rt.finished || fsmRef.current.state !== 'playing') return;
+
+    const stageIdx = rt.unlocked.length;
+    if (stageIdx >= 3) return;
+    const expected = rt.puzzle.combo[stageIdx];
+
+    if (rt.dialVal === expected) {
       sound.playScore();
-      const updated = [...unlockedDials, currentDial];
-      setUnlockedDials(updated);
+      const nextUnlocked = [...rt.unlocked, rt.dialVal];
+      rt.unlocked = nextUnlocked;
+      setUnlockedDials(nextUnlocked);
+      rt.glacio?.controller.play('jump');
+      rt.ctx?.vfx.emit({
+        position: new THREE.Vector3(0, 0.5, 1.5),
+        count: 22,
+        color: [0xffb800, 0x22c55e],
+        speed: 4.5,
+        lifetime: 0.7,
+      });
 
-      if (updated.length === 1) {
-        setClueText('Number 1 unlocked! Clue 2: Lucky prime between 6 and 8');
-      } else if (updated.length === 2) {
-        setClueText('Number 2 unlocked! Clue 3: Smallest even prime number');
-      } else if (updated.length === 3) {
-        setVaultOpen(true);
+      if (nextUnlocked.length === 3) {
         sound.playWin();
-        if (stateRef.current.scene) {
-          stateRef.current.particles.push(
-            createParticleBurst(stateRef.current.scene, new THREE.Vector3(0, 0, 2), 0xffd700, 35)
-          );
-        }
-        onDone(Math.max(200, 2000 - attempts * 50));
+        rt.vaults = Math.min(100, rt.vaults + 1);
+        setVaultsCracked(rt.vaults);
+        shell?.setScore(rt.vaults);
+        setClueFeedback('VAULT UNLOCKED! Spawning next randomized safe…');
+        void hitStop(40);
+
+        rt.nextTimer = setTimeout(() => {
+          if (rt.disposed || rt.finished) return;
+          const nextPuzzle = generateLogicLockPuzzle();
+          rt.puzzle = nextPuzzle;
+          rt.unlocked = [];
+          rt.dialVal = 0;
+          setPuzzle(nextPuzzle);
+          setUnlockedDials([]);
+          setCurrentDial(0);
+          setClueFeedback(nextPuzzle.clues[0]);
+          rt.glacio?.controller.play('idle');
+        }, 1100);
+      } else {
+        setClueFeedback(rt.puzzle.clues[nextUnlocked.length]);
       }
     } else {
       sound.playHit();
-      setClueText(currentDial > combo[step] ? 'Too high! Turn counter-clockwise.' : 'Too low! Turn clockwise.');
+      rt.glacio?.controller.play('hit');
+      if (rt.ctx) screenShake(rt.ctx.camera, 0.2, 180);
+      const hint = rt.dialVal < expected ? 'Too LOW — dial higher!' : 'Too HIGH — dial lower!';
+      setClueFeedback(`${hint} (${rt.puzzle.clues[stageIdx]})`);
     }
-  };
+  }, [shell]);
 
-  const onFrame = (dt: number) => {
-    const delta = Math.min(dt, 0.05);
-    stateRef.current.particles = stateRef.current.particles.filter((p) => p.update(delta));
-  };
+  // Arrow keys & Enter support while playing
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (matchState !== 'playing') return;
+      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
+        e.preventDefault();
+        rotateDial(-1);
+      } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+        e.preventDefault();
+        rotateDial(1);
+      } else if (e.key === 'Enter' || e.code === 'Space') {
+        e.preventDefault();
+        submitDigit();
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [matchState, rotateDial, submitDigit]);
 
-  const restart = () => {
-    setCurrentDial(0);
-    setUnlockedDials([]);
-    setAttempts(0);
-    setVaultOpen(false);
-    setClueText('Rotate dial to match first number (Clue: Odd number < 5)');
-  };
+  useEffect(() => {
+    const container = hostRef.current;
+    if (!container) return;
+
+    const rt = rtRef.current;
+    rt.disposed = false;
+
+    const setup = async () => {
+      const ctx = await createGameScene({
+        container,
+        preset: 'castle',
+        cameraPos: [0, 1.5, 7.6],
+        cameraTarget: [0, 0.2, 0],
+        onUpdate(dt) {
+          rt.glacio?.update(dt);
+        },
+      });
+
+      if (rt.disposed) {
+        ctx.dispose();
+        return;
+      }
+      rt.ctx = ctx;
+
+      // Vault safe body + door + brass tumbler dial
+      const vault = new THREE.Group();
+      const frame = new THREE.Mesh(
+        new THREE.BoxGeometry(5.6, 5.6, 2.2),
+        new THREE.MeshStandardMaterial({ color: 0x27272a, metalness: 0.8, roughness: 0.3 })
+      );
+      vault.add(frame);
+
+      const door = new THREE.Mesh(
+        new THREE.CylinderGeometry(2.1, 2.1, 0.35, 32),
+        new THREE.MeshStandardMaterial({ color: 0x3f3f46, metalness: 0.9, roughness: 0.2 })
+      );
+      door.rotation.x = Math.PI / 2;
+      door.position.z = 1.18;
+      vault.add(door);
+
+      const dial = new THREE.Group();
+      const knob = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.9, 1.05, 0.45, 24),
+        new THREE.MeshStandardMaterial({ color: 0xffb800, metalness: 0.9, roughness: 0.15 })
+      );
+      knob.rotation.x = Math.PI / 2;
+      dial.add(knob);
+
+      const mark = new THREE.Mesh(
+        new THREE.ConeGeometry(0.12, 0.35, 8),
+        new THREE.MeshStandardMaterial({ color: 0xff1744, emissive: 0xff1744, emissiveIntensity: 0.5 })
+      );
+      mark.position.set(0, 1.0, 0.15);
+      dial.add(mark);
+
+      dial.position.set(0, 0, 1.45);
+      vault.add(dial);
+      ctx.scene.add(vault);
+      rt.dialMesh = dial;
+
+      const glacio = await loadCharacter('glacio', 0.9);
+      if (rt.disposed) {
+        glacio.dispose();
+        return;
+      }
+      glacio.group.position.set(-3.6, -2.5, 0.8);
+      glacio.group.rotation.y = Math.PI / 5;
+      ctx.scene.add(glacio.group);
+      rt.glacio = glacio;
+
+      shell?.setLoadingDone();
+    };
+
+    void setup();
+
+    return () => {
+      rt.disposed = true;
+      if (rt.nextTimer) clearTimeout(rt.nextTimer);
+      if (rt.endTimer) clearTimeout(rt.endTimer);
+      rt.glacio?.dispose();
+      rt.ctx?.dispose();
+      rt.ctx = null;
+    };
+  }, [shell]);
 
   return (
-    <div className="relative w-full h-[520px] rounded-3xl overflow-hidden bg-ink select-none">
-      <ThreeCanvas
-        onInit={initGame}
-        onFrame={onFrame}
-        cameraPos={[0, 0, 6.5]}
-        cameraLookAt={[0, 0, 0]}
-      />
+    <div className="relative w-full h-[560px] rounded-3xl overflow-hidden bg-zinc-950 select-none">
+      <div ref={hostRef} className="w-full h-full" />
 
-      {/* Top HUD */}
-      <div className="absolute top-4 inset-x-4 flex justify-between items-center pointer-events-none">
-        <div className="bg-ink/80 backdrop-blur px-4 py-2 rounded-full border border-white/10 text-white font-extrabold text-base">
-          Vault Status: <span className={vaultOpen ? 'text-emerald-400 font-black' : 'text-amber-400'}>{vaultOpen ? 'OPEN 🔓' : 'LOCKED 🔒'}</span>
+      {/* Vault HUD */}
+      <div className="absolute top-16 inset-x-4 flex justify-center gap-3 pointer-events-none">
+        <div className="bg-black/65 backdrop-blur px-3 py-1 rounded-full border border-white/10 text-white text-xs font-bold">
+          Vaults Cracked: <span className="text-[#FFB800]">{vaultsCracked}</span>
         </div>
-        <div className="bg-ink/80 backdrop-blur px-4 py-2 rounded-full border border-white/10 text-white font-extrabold text-base">
-          Unlocked: <span className="text-marigold">{unlockedDials.length} / 3</span>
+        <div className="bg-black/65 backdrop-blur px-3 py-1 rounded-full border border-white/10 text-white text-xs font-bold">
+          Digits:{' '}
+          <span className="text-emerald-400">
+            {[0, 1, 2].map((i) => (unlockedDials[i] !== undefined ? unlockedDials[i] : '_')).join(' - ')}
+          </span>
         </div>
       </div>
 
-      {/* Dial Value Display & Clue */}
-      <div className="absolute top-20 inset-x-0 flex flex-col items-center pointer-events-none">
-        <div className="bg-zinc-900/90 text-white px-6 py-2 rounded-2xl border border-white/10 text-center shadow-lg">
-          <p className="text-xs uppercase font-bold tracking-wider text-white/50">Current Digit</p>
-          <p className="text-4xl font-black text-marigold">{currentDial}</p>
-          <p className="text-xs font-semibold mt-1 text-cyan-300 max-w-xs">{clueText}</p>
-        </div>
-      </div>
-
-      {/* Interactive Controls */}
-      <div className="absolute bottom-6 inset-x-6 flex justify-center gap-4 pointer-events-auto">
-        <button
-          onClick={() => rotateDial(-1)}
-          className="w-16 h-16 rounded-full bg-white/20 backdrop-blur text-white font-black text-2xl active:scale-90"
-        >
-          ↺
-        </button>
-        <button
-          onClick={submitDigit}
-          className="px-8 py-4 rounded-full bg-marigold text-ink font-black text-lg shadow-xl active:scale-95"
-        >
-          Check Digit 🔐
-        </button>
-        <button
-          onClick={() => rotateDial(1)}
-          className="w-16 h-16 rounded-full bg-white/20 backdrop-blur text-white font-black text-2xl active:scale-90"
-        >
-          ↻
-        </button>
-      </div>
-
-      {/* Win Modal */}
-      {vaultOpen && (
-        <div
-          className="absolute inset-0 bg-ink/85 backdrop-blur flex flex-col items-center justify-center text-white z-20"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div className="text-5xl mb-2">💰🔓💎</div>
-          <h2 className="text-3xl font-extrabold tracking-tight">Vault Cracked!</h2>
-          <p className="text-xl font-bold mt-2">
-            Combination: <span className="text-marigold">3 - 7 - 2</span>
+      {/* Clue Banner */}
+      <div className="absolute top-28 inset-x-4 flex justify-center pointer-events-none">
+        <div className="bg-zinc-900/90 text-white px-5 py-2.5 rounded-2xl border border-white/15 text-center shadow-xl max-w-md w-full">
+          <p className="text-[10px] font-bold uppercase tracking-widest text-[#FFB800]">
+            Endless Cryptex Clue
           </p>
+          <p className="text-sm font-black mt-0.5">{clueFeedback}</p>
+        </div>
+      </div>
+
+      {/* Dial Controls */}
+      <div className="absolute bottom-6 inset-x-4 flex flex-col items-center gap-2.5 pointer-events-auto">
+        <div className="flex items-center gap-4">
           <button
-            onClick={restart}
-            className="mt-6 px-8 py-3.5 bg-marigold text-ink rounded-full font-extrabold text-lg hover:scale-105 active:scale-95 transition"
+            type="button"
+            disabled={matchState !== 'playing'}
+            onClick={() => rotateDial(-1)}
+            className="w-12 h-12 rounded-full bg-white/15 hover:bg-white/25 text-white font-black text-xl active:scale-90 transition"
           >
-            Crack Another
+            ◀
+          </button>
+          <div className="w-20 h-14 rounded-2xl bg-[#FFB800] text-black flex items-center justify-center font-black text-3xl shadow-xl">
+            {currentDial}
+          </div>
+          <button
+            type="button"
+            disabled={matchState !== 'playing'}
+            onClick={() => rotateDial(1)}
+            className="w-12 h-12 rounded-full bg-white/15 hover:bg-white/25 text-white font-black text-xl active:scale-90 transition"
+          >
+            ▶
           </button>
         </div>
-      )}
+
+        <div className="flex gap-2.5">
+          <button
+            type="button"
+            disabled={matchState !== 'playing'}
+            onClick={submitDigit}
+            className="px-6 py-2.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-black font-black text-sm active:scale-95 transition"
+          >
+            Lock Tumbler Digit
+          </button>
+          {vaultsCracked > 0 && matchState === 'playing' && (
+            <button
+              type="button"
+              onClick={finishMatch}
+              className="px-5 py-2.5 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition"
+            >
+              Bank Vaults ({vaultsCracked})
+            </button>
+          )}
+        </div>
+      </div>
     </div>
+  );
+}
+
+export default function LogicLock3D(props: Props) {
+  const existingShell = useContext(GameShellContext);
+  if (existingShell) return <LogicLockInner {...props} />;
+  return (
+    <GameShell gameName="Logic Lock" onComplete={props.onDone}>
+      <LogicLockInner {...props} />
+    </GameShell>
   );
 }
