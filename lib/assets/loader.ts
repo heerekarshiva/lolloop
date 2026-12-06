@@ -72,12 +72,18 @@ export async function loadGLTF(url: string, onProgress?: ProgressCallback): Prom
  * Clone a loaded GLTF scene so many instances share geometry/materials.
  * Uses SkeletonUtils.clone for skinned meshes.
  */
+interface SkeletonUtilsModule {
+  clone?: (source: THREE.Object3D) => THREE.Object3D;
+  SkeletonUtils?: {
+    clone?: (source: THREE.Object3D) => THREE.Object3D;
+  };
+}
+
 export async function cloneGLTF(gltf: GLTF): Promise<THREE.Object3D> {
   try {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const su = await import('three/examples/jsm/utils/SkeletonUtils.js') as any;
-    const clone = (su.SkeletonUtils ?? su).clone ?? su.clone;
-    if (typeof clone === 'function') return clone(gltf.scene) as THREE.Object3D;
+    const su = (await import('three/examples/jsm/utils/SkeletonUtils.js')) as SkeletonUtilsModule;
+    const cloneFn = su.SkeletonUtils?.clone ?? su.clone;
+    if (typeof cloneFn === 'function') return cloneFn(gltf.scene);
     return gltf.scene.clone(true);
   } catch {
     return gltf.scene.clone(true);
