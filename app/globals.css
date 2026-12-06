@@ -1,3 +1,24 @@
-@tailwind base; @tailwind components; @tailwind utilities;
-body { background: #FAF9F6; color: #191B1F; -webkit-tap-highlight-color: transparent; }
-@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+  background: #FAF9F6;
+  color: #191B1F;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body.lolloop-fullscreen header,
+body.lolloop-fullscreen nav,
+body.lolloop-fullscreen footer,
+body.lolloop-fullscreen aside[aria-label="Advertisement"],
+body.lolloop-fullscreen .lolloop-chrome {
+  display: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

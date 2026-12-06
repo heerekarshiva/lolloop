@@ -2,6 +2,20 @@ export type FullscreenPref = 'always' | 'never' | 'ask';
 
 const PREF_KEY = 'lolloop.fullscreen';
 const PSEUDO_CLASS = '__lolloop_pseudo_fs';
+const BODY_FS_CLASS = 'lolloop-fullscreen';
+
+interface WebkitHTMLElement extends HTMLElement {
+  webkitRequestFullscreen?: () => Promise<void> | void;
+}
+
+interface WebkitDocument extends Document {
+  webkitExitFullscreen?: () => Promise<void> | void;
+  webkitFullscreenElement?: Element | null;
+}
+
+interface LockableScreenOrientation extends ScreenOrientation {
+  lock?: (orientation: string) => Promise<void>;
+}
 
 function isIOS(): boolean {
   if (typeof navigator === 'undefined') return false;
@@ -10,23 +24,26 @@ function isIOS(): boolean {
 
 function requestFS(el: HTMLElement): Promise<void> {
   if (el.requestFullscreen) return el.requestFullscreen();
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const webkitEl = el as any;
-  if (webkitEl.webkitRequestFullscreen) return webkitEl.webkitRequestFullscreen();
-  return Promise.reject(new Error('not supported'));
+  const webkitEl = el as WebkitHTMLElement;
+  if (webkitEl.webkitRequestFullscreen) {
+    return Promise.resolve(webkitEl.webkitRequestFullscreen());
+  }
+  return Promise.reject(new Error('Fullscreen API not supported'));
 }
 
 function exitFS(): Promise<void> {
   if (document.exitFullscreen) return document.exitFullscreen();
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const d = document as any;
-  if (d.webkitExitFullscreen) return d.webkitExitFullscreen();
-  return Promise.reject(new Error('not supported'));
+  const d = document as WebkitDocument;
+  if (d.webkitExitFullscreen) {
+    return Promise.resolve(d.webkitExitFullscreen());
+  }
+  return Promise.reject(new Error('Fullscreen API not supported'));
 }
 
 function getFullscreenElement(): Element | null {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return document.fullscreenElement ?? (document as any).webkitFullscreenElement ?? null;
+  if (typeof document === 'undefined') return null;
+  const d = document as WebkitDocument;
+  return document.fullscreenElement ?? d.webkitFullscreenElement ?? null;
 }
 
 export interface FullscreenManager {
@@ -44,33 +61,45 @@ export interface FullscreenManager {
 
 export function createFullscreenManager(): FullscreenManager {
   const ios = isIOS();
-  const supported = !ios && typeof document !== 'undefined' &&
+  const supported =
+    !ios &&
+    typeof document !== 'undefined' &&
     (document.documentElement.requestFullscreen != null ||
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (document.documentElement as any).webkitRequestFullscreen != null);
+      (document.documentElement as WebkitHTMLElement).webkitRequestFullscreen != null);
 
   let pseudoActive = false;
   let pseudoElement: HTMLElement | null = null;
   const changeListeners = new Set<(isFS: boolean) => void>();
 
-  // Inject pseudo-fullscreen styles once
   if (typeof document !== 'undefined') {
     const id = '__lolloop_pseudo_fs_style';
     if (!document.getElementById(id)) {
       const style = document.createElement('style');
       style.id = id;
-      style.textContent = `.${PSEUDO_CLASS}{position:fixed!important;top:0!important;left:0!important;width:100vw!important;height:100dvh!important;z-index:9999!important;}`;
+      style.textContent = `.${PSEUDO_CLASS}{position:fixed!important;inset:0!important;width:100vw!important;height:100dvh!important;z-index:9999!important;margin:0!important;border-radius:0!important;}`;
       document.head.appendChild(style);
     }
   }
 
+  function syncBodyClass(active: boolean) {
+    if (typeof document === 'undefined') return;
+    if (active) {
+      document.body.classList.add(BODY_FS_CLASS);
+      document.body.style.overflow = 'hidden';
+    } else {
+      document.body.classList.remove(BODY_FS_CLASS);
+      document.body.style.overflow = '';
+    }
+  }
+
   function notifyListeners(isFS: boolean) {
+    syncBodyClass(isFS);
     changeListeners.forEach((cb) => cb(isFS));
   }
 
   const onFSChange = () => {
-    const isFS = getFullscreenElement() !== null;
-    notifyListeners(isFS || pseudoActive);
+    const isFS = getFullscreenElement() !== null || pseudoActive;
+    notifyListeners(isFS);
   };
 
   if (typeof document !== 'undefined') {
@@ -82,19 +111,24 @@ export function createFullscreenManager(): FullscreenManager {
     try {
       const v = localStorage.getItem(PREF_KEY);
       if (v === 'always' || v === 'never' || v === 'ask') return v;
-    } catch { /* ignore */ }
+    } catch {
+      /* ignore storage access errors */
+    }
     return 'ask';
   }
 
   function savePref(p: FullscreenPref) {
-    try { localStorage.setItem(PREF_KEY, p); } catch { /* ignore */ }
+    try {
+      localStorage.setItem(PREF_KEY, p);
+    } catch {
+      /* ignore storage access errors */
+    }
   }
 
   function enterPseudo(el: HTMLElement) {
     pseudoElement = el;
     pseudoActive = true;
     el.classList.add(PSEUDO_CLASS);
-    if (typeof document !== 'undefined') document.body.style.overflow = 'hidden';
     notifyListeners(true);
   }
 
@@ -104,36 +138,63 @@ export function createFullscreenManager(): FullscreenManager {
       pseudoElement = null;
     }
     pseudoActive = false;
-    if (typeof document !== 'undefined') document.body.style.overflow = '';
     notifyListeners(false);
   }
 
   async function tryLockOrientation() {
     try {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      await (screen.orientation as any).lock('landscape');
-    } catch { /* not supported, ignore */ }
+      const orientation = screen.orientation as LockableScreenOrientation | undefined;
+      await orientation?.lock?.('landscape');
+    } catch {
+      /* orientation lock optional */
+    }
+  }
+
+  function tryUnlockOrientation() {
+    try {
+      const orientation = screen.orientation as LockableScreenOrientation | undefined;
+      orientation?.unlock?.();
+    } catch {
+      /* ignore */
+    }
   }
 
   const mgr: FullscreenManager = {
     get isFullscreen() {
       return pseudoActive || getFullscreenElement() !== null;
     },
-    get isSupported() { return supported; },
-    get isPseudoFullscreen() { return pseudoActive; },
+    get isSupported() {
+      return supported;
+    },
+    get isPseudoFullscreen() {
+      return pseudoActive;
+    },
 
     async request(element: HTMLElement): Promise<void> {
       if (ios || !supported) {
         enterPseudo(element);
+        await tryLockOrientation();
         return;
       }
-      await requestFS(element);
-      await tryLockOrientation();
+      try {
+        await requestFS(element);
+        syncBodyClass(true);
+        await tryLockOrientation();
+      } catch {
+        enterPseudo(element);
+      }
     },
 
     async exit(): Promise<void> {
-      if (pseudoActive) { exitPseudo(); return; }
-      if (getFullscreenElement()) await exitFS();
+      tryUnlockOrientation();
+      if (pseudoActive) {
+        exitPseudo();
+        return;
+      }
+      if (getFullscreenElement()) {
+        await exitFS();
+      }
+      syncBodyClass(false);
     },
 
     async toggle(element: HTMLElement): Promise<void> {
@@ -141,8 +202,13 @@ export function createFullscreenManager(): FullscreenManager {
       else await mgr.request(element);
     },
 
-    getPreference(): FullscreenPref { return loadPref(); },
-    setPreference(p: FullscreenPref) { savePref(p); },
+    getPreference(): FullscreenPref {
+      return loadPref();
+    },
+
+    setPreference(p: FullscreenPref) {
+      savePref(p);
+    },
 
     onChange(cb: (isFS: boolean) => void): () => void {
       changeListeners.add(cb);
@@ -151,6 +217,7 @@ export function createFullscreenManager(): FullscreenManager {
 
     dispose(): void {
       if (pseudoActive) exitPseudo();
+      syncBodyClass(false);
       changeListeners.clear();
       if (typeof document !== 'undefined') {
         document.removeEventListener('fullscreenchange', onFSChange);
