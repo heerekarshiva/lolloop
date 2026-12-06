@@ -227,6 +227,64 @@ export function screenShake(
 }
 
 // ── Hit Stop ──────────────────────────────────────────────────────────────────
+let hitStopUntil = 0;
+
 export function hitStop(durationMs = 30): Promise<void> {
+  hitStopUntil = Math.max(hitStopUntil, performance.now() + durationMs);
   return new Promise((resolve) => setTimeout(resolve, durationMs));
+}
+
+export function isHitStopped(): boolean {
+  return performance.now() < hitStopUntil;
+}
+
+// ── Camera Easing ─────────────────────────────────────────────────────────────
+export function easeCameraTo(
+  camera: THREE.Camera,
+  targetPos: THREE.Vector3,
+  targetLookAt: THREE.Vector3 | null,
+  dt: number,
+  speed = 6
+): void {
+  const alpha = 1 - Math.exp(-speed * Math.max(dt, 0));
+  camera.position.lerp(targetPos, alpha);
+  if (targetLookAt) {
+    camera.lookAt(targetLookAt);
+  }
+}
+
+export interface CameraEaseRig {
+  goalPos: THREE.Vector3;
+  goalLookAt: THREE.Vector3;
+  currentLookAt: THREE.Vector3;
+  speed: number;
+  setTarget(pos: THREE.Vector3, lookAt?: THREE.Vector3): void;
+  update(dt: number): void;
+}
+
+export function createCameraEase(
+  camera: THREE.Camera,
+  initialLookAt = new THREE.Vector3(0, 0, 0),
+  speed = 6
+): CameraEaseRig {
+  const goalPos = camera.position.clone();
+  const goalLookAt = initialLookAt.clone();
+  const currentLookAt = initialLookAt.clone();
+
+  return {
+    goalPos,
+    goalLookAt,
+    currentLookAt,
+    speed,
+    setTarget(pos: THREE.Vector3, lookAt?: THREE.Vector3) {
+      goalPos.copy(pos);
+      if (lookAt) goalLookAt.copy(lookAt);
+    },
+    update(dt: number) {
+      const alpha = 1 - Math.exp(-this.speed * Math.max(dt, 0));
+      camera.position.lerp(goalPos, alpha);
+      currentLookAt.lerp(goalLookAt, alpha);
+      camera.lookAt(currentLookAt);
+    },
+  };
 }

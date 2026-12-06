@@ -10,9 +10,9 @@
 - [x] 1. `lib/engine/loop.ts`: fixed timestep loop (60Hz, accumulator, max 5 substeps, pause on tab hidden)
 - [x] 2. `lib/engine/fullscreen.ts` + `components/game/FullscreenPrompt.tsx`: "Fullscreen" / "Play here" modal, remember choice (`lolloop.fullscreen`), webkit + iOS 100dvh pseudo-fullscreen, pause on exit, F key & HUD toggle, hide navbar/footer/ads while fullscreen
 - [x] 3. `components/game/GameShell.tsx`: loading, countdown, pause, gameover, results, restart, mute, fullscreen, React ErrorBoundary, `GameDefinition` interface (`init`, `update`, `render`, `onInput`, `dispose`)
-- [ ] 4. `lib/engine/scene.ts`: `createGameScene()` with ACESFilmic, DPR cap 2, PCF soft shadows, lighting presets (`day`, `sunset`, `neon`/`nightNeon`, `underwater`, `space`, `haunted`), environment map (`RoomEnvironment`), fog, and `disposeScene()`
-- [ ] 5. `lib/engine/quality.ts`: low/medium/high presets, auto-downgrade if FPS < 45 for 2s wired into scene loop, saved choice
-- [ ] 6. `lib/engine/vfx.ts`: particles, screen shake, hit-stop, camera easing
+- [x] 4. `lib/engine/scene.ts`: `createGameScene()` with ACESFilmic, DPR cap 2, PCF soft shadows, lighting presets (`day`, `sunset`, `neon`/`nightNeon`, `underwater`, `space`, `haunted`), environment map (`RoomEnvironment`), fog, and `disposeScene()`
+- [x] 5. `lib/engine/quality.ts`: low/medium/high presets, auto-downgrade if FPS < 45 for 2s wired into scene loop, saved choice
+- [x] 6. `lib/engine/vfx.ts`: particles, screen shake, hit-stop, camera easing
 - [ ] 7. `lib/assets/loader.ts`: GLTFLoader + Draco, cache, progress callback, SkeletonUtils clone (no `any`)
 - [ ] 8. `lib/characters/`: Ember and Glacio procedural/GLB characters with `AnimationController` (idle, run, jump, hit, win, lose)
 - [ ] 9. `lib/games/registry.ts` (matching all 50 canonical slugs, no `any`) + `app/api/scores/route.ts` anti-cheat max-score-per-second validation

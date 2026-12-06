@@ -3,6 +3,7 @@ import * as THREE from 'three';
 export type LightingPreset =
   | 'day'
   | 'sunset'
+  | 'neon'
   | 'nightNeon'
   | 'underwater'
   | 'cavern'
@@ -62,7 +63,8 @@ export function createLightingRig(
       break;
     }
 
-    // ── Night Neon ────────────────────────────────────────────────────────────
+    // ── Night Neon / Neon ─────────────────────────────────────────────────────
+    case 'neon':
     case 'nightNeon': {
       addLight(new THREE.AmbientLight(0x0a0a1e, 0.4));
       const c = addLight(new THREE.PointLight(0x00ffff, 3, 50));
@@ -176,7 +178,8 @@ export function createLightingRig(
     }
   }
 
-  // Apply fog (space has no fog)
+  // Apply background & fog (space has black cosmos and no fog)
+  scene.background = new THREE.Color(fogColor);
   if (preset !== 'space') {
     scene.fog = new THREE.FogExp2(fogColor, fogDensity);
   } else {

@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import type { WebGLRenderer } from 'three';
 
 export type QualityLevel = 'low' | 'medium' | 'high';
 
@@ -13,7 +12,7 @@ export interface QualitySettings {
   fogEnabled: boolean;
 }
 
-const dpr = typeof devicePixelRatio !== 'undefined' ? devicePixelRatio : 1;
+const getDpr = () => (typeof devicePixelRatio !== 'undefined' ? devicePixelRatio : 1);
 
 export const QUALITY_PRESETS: Record<QualityLevel, QualitySettings> = {
   low: {
@@ -26,7 +25,7 @@ export const QUALITY_PRESETS: Record<QualityLevel, QualitySettings> = {
     fogEnabled: true,
   },
   medium: {
-    pixelRatio: Math.min(dpr, 1.5),
+    pixelRatio: Math.min(getDpr(), 1.5),
     shadowMapSize: 1024,
     shadowsEnabled: true,
     bloomEnabled: true,
@@ -35,7 +34,7 @@ export const QUALITY_PRESETS: Record<QualityLevel, QualitySettings> = {
     fogEnabled: true,
   },
   high: {
-    pixelRatio: Math.min(dpr, 2),
+    pixelRatio: Math.min(getDpr(), 2),
     shadowMapSize: 2048,
     shadowsEnabled: true,
     bloomEnabled: true,
@@ -51,28 +50,30 @@ export interface QualityManager {
   level: QualityLevel;
   settings: QualitySettings;
   setLevel(l: QualityLevel): void;
-  autoDetect(renderer: WebGLRenderer): Promise<QualityLevel>;
+  applyToRenderer(renderer: THREE.WebGLRenderer): void;
+  autoDetect(renderer: THREE.WebGLRenderer): Promise<QualityLevel>;
   checkFPS(currentFPS: number): void;
   subscribe(cb: (settings: QualitySettings) => void): () => void;
   dispose(): void;
 }
 
 export function createQualityManager(): QualityManager {
-  // Load persisted level
-  function loadLevel(): QualityLevel {
+  function readSavedLevel(): QualityLevel | null {
     try {
       const v = localStorage.getItem(STORAGE_KEY);
       if (v === 'low' || v === 'medium' || v === 'high') return v;
-    } catch { /* ignore */ }
-    return 'medium';
+    } catch {
+      /* ignore storage access errors */
+    }
+    return null;
   }
 
-  let currentLevel: QualityLevel = loadLevel();
+  const initialSaved = readSavedLevel();
+  let currentLevel: QualityLevel = initialSaved ?? 'medium';
   let currentSettings: QualitySettings = { ...QUALITY_PRESETS[currentLevel] };
+  let userLockedChoice = initialSaved !== null;
 
   const subscribers = new Set<(settings: QualitySettings) => void>();
-
-  // Auto-downgrade state
   let lowFPSStartMs: number | null = null;
   let disposed = false;
 
@@ -81,25 +82,52 @@ export function createQualityManager(): QualityManager {
   }
 
   const mgr: QualityManager = {
-    get level() { return currentLevel; },
-    get settings() { return currentSettings; },
+    get level() {
+      return currentLevel;
+    },
+    get settings() {
+      return currentSettings;
+    },
 
     setLevel(l: QualityLevel) {
       currentLevel = l;
       currentSettings = { ...QUALITY_PRESETS[l] };
-      try { localStorage.setItem(STORAGE_KEY, l); } catch { /* ignore */ }
+      userLockedChoice = true;
+      try {
+        localStorage.setItem(STORAGE_KEY, l);
+      } catch {
+        /* ignore */
+      }
       notifySubscribers();
     },
 
-    async autoDetect(renderer: WebGLRenderer): Promise<QualityLevel> {
+    applyToRenderer(renderer: THREE.WebGLRenderer) {
+      renderer.setPixelRatio(Math.min(currentSettings.pixelRatio, 2));
+      renderer.shadowMap.enabled = currentSettings.shadowsEnabled;
+    },
+
+    async autoDetect(renderer: THREE.WebGLRenderer): Promise<QualityLevel> {
+      const saved = readSavedLevel();
+      if (saved) {
+        currentLevel = saved;
+        currentSettings = { ...QUALITY_PRESETS[saved] };
+        mgr.applyToRenderer(renderer);
+        return saved;
+      }
+
       return new Promise<QualityLevel>((resolve) => {
-        const FRAMES = 60;
+        const FRAMES = 24;
         let count = 0;
         let lastTs = 0;
         const samples: number[] = [];
+        const tmpScene = new THREE.Scene();
+        const tmpCam = new THREE.PerspectiveCamera();
 
         function frame(ts: number) {
-          if (disposed) { resolve('medium'); return; }
+          if (disposed) {
+            resolve(currentLevel);
+            return;
+          }
           if (lastTs !== 0) {
             const dt = ts - lastTs;
             if (dt > 0) samples.push(1000 / dt);
@@ -107,23 +135,24 @@ export function createQualityManager(): QualityManager {
           lastTs = ts;
           count++;
 
-          // Render a minimal scene just to measure GPU timing
-          const _tmpScene = new THREE.Scene();
-          const _tmpCam = new THREE.PerspectiveCamera();
-          renderer.render(_tmpScene, _tmpCam);
+          renderer.render(tmpScene, tmpCam);
 
           if (count < FRAMES) {
             requestAnimationFrame(frame);
           } else {
-            const avgFPS = samples.length > 0
-              ? samples.reduce((a, b) => a + b, 0) / samples.length
-              : 60;
-            let detected: QualityLevel;
-            if (avgFPS >= 50) detected = 'high';
-            else if (avgFPS >= 35) detected = 'medium';
-            else detected = 'low';
-            mgr.setLevel(detected);
-            resolve(detected);
+            const avgFPS =
+              samples.length > 0
+                ? samples.reduce((a, b) => a + b, 0) / samples.length
+                : 60;
+            const detected: QualityLevel =
+              avgFPS >= 50 ? 'high' : avgFPS >= 35 ? 'medium' : 'low';
+            if (!userLockedChoice) {
+              currentLevel = detected;
+              currentSettings = { ...QUALITY_PRESETS[detected] };
+              mgr.applyToRenderer(renderer);
+              notifySubscribers();
+            }
+            resolve(currentLevel);
           }
         }
 
@@ -132,15 +161,22 @@ export function createQualityManager(): QualityManager {
     },
 
     checkFPS(currentFPS: number) {
-      if (currentLevel === 'low') return; // Can't go lower
+      if (currentLevel === 'low' || currentFPS <= 0) return;
       const now = performance.now();
       if (currentFPS < 45) {
         if (lowFPSStartMs === null) {
           lowFPSStartMs = now;
         } else if (now - lowFPSStartMs >= 2000) {
           lowFPSStartMs = null;
-          if (currentLevel === 'high') mgr.setLevel('medium');
-          else if (currentLevel === 'medium') mgr.setLevel('low');
+          const nextLevel: QualityLevel = currentLevel === 'high' ? 'medium' : 'low';
+          currentLevel = nextLevel;
+          currentSettings = { ...QUALITY_PRESETS[nextLevel] };
+          try {
+            localStorage.setItem(STORAGE_KEY, nextLevel);
+          } catch {
+            /* ignore */
+          }
+          notifySubscribers();
         }
       } else {
         lowFPSStartMs = null;
