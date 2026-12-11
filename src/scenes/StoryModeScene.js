@@ -16,6 +16,7 @@ import GameHUD from '../ui/GameHUD.js';
 import PauseMenu from '../ui/PauseMenu.js';
 import StoryChapterCard from '../ui/StoryChapterCard.js';
 import webFX from '../systems/WebFXManager.js';
+import socketMultiplayer from '../multiplayer/SocketMultiplayer.js';
 
 export default class StoryModeScene extends Phaser.Scene {
   constructor() {
@@ -25,6 +26,7 @@ export default class StoryModeScene extends Phaser.Scene {
   init(data) {
     this.view = data?.view || 'menu';
     this.chapterId = data?.chapterId || progressManager.getNextPlayableChapter();
+    this.isOnline = Boolean(data?.online);
   }
 
   create() {
@@ -164,7 +166,30 @@ export default class StoryModeScene extends Phaser.Scene {
 
     this.events.on('emotion:changed', (emoId) => {
       this.hud.updateEmotionHighlight(emoId);
+      if (this.isOnline && socketMultiplayer.role === 'p1') {
+        socketMultiplayer.sendEmotion(emoId);
+      }
     });
+
+    // Online 2-device co-op sync listener
+    if (this.isOnline) {
+      this.unsubOnline = socketMultiplayer.on((ev, payload) => {
+        if (ev === 'p1_emotion' && payload?.emotion && socketMultiplayer.role !== 'p1') {
+          this.emotionManager.setEmotion(payload.emotion);
+        } else if (ev === 'state_sync' && payload?.state && socketMultiplayer.role === 'p1') {
+          const st = payload.state;
+          if (Math.hypot(this.player.x - st.x, this.player.y - st.y) > 12) {
+            this.player.setPosition(st.x, st.y);
+          }
+          this.player.body.setVelocity(st.vx, st.vy);
+          if (st.facing) this.player.setFacing(st.facing);
+        } else if (ev === 'partner_disconnected') {
+          this.showIntroBanner([
+            { speaker: 'Connection Paused', text: 'Partner disconnected! Waiting for them to reconnect...' }
+          ]);
+        }
+      });
+    }
 
     this.events.on('player:damaged', (hp) => {
       this.hud.updateHealth(hp);
@@ -174,6 +199,12 @@ export default class StoryModeScene extends Phaser.Scene {
     });
 
     this.events.on('player:healed', (hp) => this.hud.updateHealth(hp));
+    this.events.on('story:bossIntro', (chapId) => {
+      this.showIntroBanner([storyManager.getBossIntroDialogue(chapId)]);
+    });
+    this.events.on('story:bossDefeated', (chapId) => {
+      this.showIntroBanner([storyManager.getBossDefeatDialogue(chapId)]);
+    });
 
     this.pauseKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ESC);
     this.pKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.P);
@@ -185,39 +216,77 @@ export default class StoryModeScene extends Phaser.Scene {
   showIntroBanner(lines) {
     if (!lines || lines.length === 0) return;
     let idx = 0;
-    const banner = this.add.container(GAME_WIDTH / 2, 152).setScrollFactor(0).setDepth(130);
+    const banner = this.add.container(GAME_WIDTH / 2, 156).setScrollFactor(0).setDepth(130);
     const bg = this.add
-      .rectangle(0, 0, 640, 72, 0x0f0a2a, 0.92)
+      .rectangle(0, 0, 680, 82, 0x0f0a2a, 0.94)
       .setStrokeStyle(2, 0xfde047);
     const speaker = this.add
-      .text(-300, -22, lines[0].speaker, {
+      .text(-320, -26, lines[0].speaker, {
         fontFamily: 'Fredoka',
         fontSize: '16px',
         color: '#fde047'
       });
     const text = this.add
-      .text(-300, 2, lines[0].text, {
+      .text(-320, -2, lines[0].text, {
         fontFamily: 'Nunito',
         fontSize: '14px',
         color: '#f8fafc',
-        wordWrap: { width: 600 }
+        wordWrap: { width: 545 }
       });
-    banner.add([bg, speaker, text]);
+    const nextBtn = this.add
+      .rectangle(282, 0, 84, 34, 0x22c55e)
+      .setStrokeStyle(1.5, 0xffffff, 0.5)
+      .setInteractive({ useHandCursor: true });
+    const nextLbl = this.add
+      .text(282, 0, 'NEXT ▶', {
+        fontFamily: 'Nunito',
+        fontSize: '12px',
+        fontStyle: 'bold',
+        color: '#ffffff'
+      })
+      .setOrigin(0.5);
+    banner.add([bg, speaker, text, nextBtn, nextLbl]);
 
-    const timer = this.time.addEvent({
-      delay: 4200,
-      repeat: lines.length - 1,
-      callback: () => {
-        idx += 1;
-        if (idx < lines.length) {
-          speaker.setText(lines[idx].speaker);
-          text.setText(lines[idx].text);
-        } else {
-          banner.destroy();
-        }
+    const advance = () => {
+      idx += 1;
+      if (idx < lines.length) {
+        speaker.setText(lines[idx].speaker);
+        text.setText(lines[idx].text);
+        if (idx === lines.length - 1) nextLbl.setText('OK ✓');
+      } else {
+        timer.remove();
+        banner.destroy();
       }
+    };
+
+    nextBtn.on('pointerdown', advance);
+    const timer = this.time.addEvent({
+      delay: 5200,
+      repeat: lines.length - 1,
+      callback: advance
     });
     this.events.once('shutdown', () => timer.remove());
+  }
+
+  showFloatingFXText(x, y, msg, color = '#fde047') {
+    const txt = this.add
+      .text(x, y - 28, msg, {
+        fontFamily: 'Fredoka',
+        fontSize: '16px',
+        color,
+        stroke: '#09061a',
+        strokeThickness: 4
+      })
+      .setOrigin(0.5)
+      .setDepth(110);
+    this.tweens.add({
+      targets: txt,
+      y: y - 72,
+      alpha: 0,
+      duration: 900,
+      ease: 'Cubic.easeOut',
+      onComplete: () => txt.destroy()
+    });
   }
 
   handleChapterComplete() {
@@ -277,6 +346,7 @@ export default class StoryModeScene extends Phaser.Scene {
     this.scene.start('GameOverScene', {
       mode: 'story',
       chapterId: this.chapterId,
+      online: this.isOnline,
       score: this.crystalsCollected * 25,
       bestScore: progressManager.data.unlimited.highScore,
       distance: Math.floor(this.player.x / 14),
@@ -325,6 +395,7 @@ export default class StoryModeScene extends Phaser.Scene {
       if (picked.extraData?.missionId) {
         this.missionManager.increment(picked.extraData.missionId, 1);
       }
+      this.showFloatingFXText(picked.x, picked.y, `+${picked.points}`, '#67e8f9');
       this.refreshHUD();
     });
 
@@ -344,9 +415,25 @@ export default class StoryModeScene extends Phaser.Scene {
 
     this.hud.updateAbility(this.abilityManager.getCooldownProgress());
     this.refreshHUD();
+
+    // Sync shared monster position when P2 moves in Online Co-op
+    if (this.isOnline && socketMultiplayer.role === 'p2') {
+      this.netTick = (this.netTick || 0) + delta;
+      if (this.netTick >= 45) {
+        this.netTick = 0;
+        socketMultiplayer.sendStateSync({
+          x: this.player.x,
+          y: this.player.y,
+          vx: this.player.body.velocity.x,
+          vy: this.player.body.velocity.y,
+          facing: this.player.facing
+        });
+      }
+    }
   }
 
   cleanupScene() {
+    if (this.unsubOnline) this.unsubOnline();
     audioManager.stopBossAudio();
     audioManager.stopAmbience();
     if (this.environmentManager) this.environmentManager.destroy();

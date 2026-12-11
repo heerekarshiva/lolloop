@@ -20,7 +20,7 @@ const DEFAULT_SAVE = {
   },
   audio: {
     master: 0.8,
-    music: 0.55,
+    music: 0.0, // Unwanted background music disabled by default per user preference
     sfx: 0.85,
     voice: 0.9,
     muted: false

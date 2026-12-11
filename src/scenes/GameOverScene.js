@@ -12,6 +12,7 @@ export default class GameOverScene extends Phaser.Scene {
     this.stats = {
       mode: data?.mode || 'unlimited',
       chapterId: data?.chapterId || 1,
+      online: Boolean(data?.online),
       score: data?.score || 0,
       bestScore: data?.bestScore || 0,
       distance: data?.distance || 0,
@@ -36,9 +37,16 @@ export default class GameOverScene extends Phaser.Scene {
     new GameOverPanel(this, GAME_WIDTH / 2, GAME_HEIGHT / 2, this.stats, {
       onRestart: () => {
         if (this.stats.mode === 'story') {
-          this.scene.start('StoryModeScene', { view: 'play', chapterId: this.stats.chapterId });
+          this.scene.start('StoryModeScene', {
+            view: 'play',
+            chapterId: this.stats.chapterId,
+            online: this.stats.online
+          });
         } else {
-          this.scene.start('UnlimitedModeScene', { view: 'play' });
+          this.scene.start('UnlimitedModeScene', {
+            view: 'play',
+            online: this.stats.online
+          });
         }
       },
       onMainMenu: () => this.scene.start('MainMenuScene')

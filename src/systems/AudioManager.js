@@ -517,125 +517,30 @@ class AudioManager {
     }
   }
 
-  // --- Environment Ambience ---
+  // --- Environment Ambience (Event-driven only; no unwanted continuous loops) ---
 
-  startAmbience(envId, sceneToken) {
-    if (this.currentAmbience === envId) return;
+  startAmbience(envId) {
     this.stopAmbience();
     this.currentAmbience = envId;
-
-    this.ambienceTimer = window.setInterval(() => {
-      if (!this.canPlay(sceneToken)) return;
-      if (envId === 'fantasy_island') {
-        if (Math.random() < 0.6) {
-          this.playTone({ freq: 920 + Math.random() * 240, endFreq: 1200, type: 'sine', duration: 0.18, gain: 0.035 });
-        }
-      } else if (envId === 'candy_world') {
-        if (Math.random() < 0.7) {
-          this.playTone({ freq: 1100 + Math.random() * 480, type: 'triangle', duration: 0.14, gain: 0.03 });
-        }
-      } else if (envId === 'lava_world') {
-        this.playTone({ freq: 58 + Math.random() * 18, endFreq: 44, type: 'triangle', duration: 0.55, gain: 0.05 });
-      } else if (envId === 'magical_forest') {
-        if (Math.random() < 0.65) {
-          this.playTone({ freq: 720 + Math.random() * 300, endFreq: 900, type: 'sine', duration: 0.28, gain: 0.03 });
-        }
-      }
-    }, 2400);
   }
 
-  // --- Music Sequencer ---
+  // --- Music Management (No unwanted repetitive synth loops; fanfare cues only) ---
 
   playMusic(trackName, sceneToken) {
-    if (this.currentMusicTrack === trackName && this.musicTimer) return;
+    if (this.currentMusicTrack === trackName) return;
     this.stopMusic();
     this.currentMusicTrack = trackName;
-    this.musicStep = 0;
 
-    const themes = {
-      menu: {
-        tempoMs: 320,
-        notes: [261.6, 329.6, 392.0, 523.3, 440.0, 392.0, 329.6, 293.7],
-        bass: [130.8, 130.8, 164.8, 164.8, 146.8, 146.8, 196.0, 196.0],
-        wave: 'triangle'
-      },
-      chapter_1: {
-        tempoMs: 280,
-        notes: [329.6, 392.0, 493.9, 523.3, 493.9, 392.0, 440.0, 392.0],
-        bass: [164.8, 164.8, 196.0, 196.0, 146.8, 146.8, 196.0, 196.0],
-        wave: 'sine'
-      },
-      chapter_2: {
-        tempoMs: 240,
-        notes: [392.0, 493.9, 587.3, 659.3, 587.3, 523.3, 493.9, 440.0],
-        bass: [196.0, 196.0, 220.0, 220.0, 174.6, 174.6, 196.0, 196.0],
-        wave: 'triangle'
-      },
-      chapter_3: {
-        tempoMs: 230,
-        notes: [220.0, 261.6, 293.7, 329.6, 293.7, 246.9, 220.0, 196.0],
-        bass: [110.0, 110.0, 130.8, 130.8, 146.8, 146.8, 110.0, 110.0],
-        wave: 'sawtooth'
-      },
-      chapter_4: {
-        tempoMs: 290,
-        notes: [293.7, 349.2, 440.0, 523.3, 440.0, 392.0, 349.2, 329.6],
-        bass: [146.8, 146.8, 174.6, 174.6, 130.8, 130.8, 164.8, 164.8],
-        wave: 'sine'
-      },
-      unlimited: {
-        tempoMs: 220,
-        notes: [329.6, 392.0, 440.0, 523.3, 587.3, 523.3, 440.0, 392.0],
-        bass: [164.8, 164.8, 220.0, 220.0, 196.0, 196.0, 146.8, 146.8],
-        wave: 'triangle'
-      },
-      boss: {
-        tempoMs: 185,
-        notes: [220.0, 233.1, 261.6, 220.0, 311.1, 293.7, 261.6, 196.0],
-        bass: [110.0, 110.0, 116.5, 110.0, 146.8, 130.8, 116.5, 98.0],
-        wave: 'sawtooth'
-      },
-      victory: {
-        tempoMs: 240,
-        notes: [523.3, 659.3, 784.0, 1046.5, 784.0, 659.3, 784.0, 1046.5],
-        bass: [261.6, 261.6, 196.0, 196.0, 220.0, 220.0, 196.0, 261.6],
-        wave: 'triangle'
-      },
-      gameover: {
-        tempoMs: 360,
-        notes: [329.6, 293.7, 261.6, 246.9, 220.0, 196.0, 174.6, 164.8],
-        bass: [164.8, 146.8, 130.8, 123.5, 110.0, 98.0, 87.3, 82.4],
-        wave: 'sine'
-      }
-    };
-
-    const theme = themes[trackName] || themes.menu;
-
-    this.musicTimer = window.setInterval(() => {
-      if (!this.canPlay(sceneToken)) return;
-      const idx = this.musicStep % theme.notes.length;
-      const lead = theme.notes[idx];
-      const bass = theme.bass[idx];
-      this.playTone({
-        freq: lead,
-        type: theme.wave,
-        duration: (theme.tempoMs / 1000) * 0.82,
-        gain: trackName === 'boss' ? 0.14 : 0.16,
-        channel: 'music',
-        isBoss: trackName === 'boss'
-      });
-      if (idx % 2 === 0) {
-        this.playTone({
-          freq: bass,
-          type: 'sine',
-          duration: (theme.tempoMs / 1000) * 1.4,
-          gain: 0.18,
-          channel: 'music',
-          isBoss: trackName === 'boss'
-        });
-      }
-      this.musicStep += 1;
-    }, theme.tempoMs);
+    if (!this.canPlay(sceneToken)) return;
+    if (trackName === 'victory') {
+      [523.3, 659.3, 784.0, 1046.5].forEach((f, idx) =>
+        this.playTone({ freq: f, type: 'triangle', duration: 0.22, gain: 0.16, delay: idx * 0.09, channel: 'music' })
+      );
+    } else if (trackName === 'gameover') {
+      [329.6, 293.7, 246.9, 196.0].forEach((f, idx) =>
+        this.playTone({ freq: f, type: 'sine', duration: 0.24, gain: 0.14, delay: idx * 0.12, channel: 'music' })
+      );
+    }
   }
 }
 

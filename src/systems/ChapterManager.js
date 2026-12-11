@@ -544,12 +544,14 @@ export default class ChapterManager {
     if (!this.bossSpawned && this.player.x >= this.bossArenaTriggerX) {
       this.bossSpawned = true;
       this.respawnPoint = { x: this.bossArenaTriggerX - 40, y: 430 };
+      this.scene.events.emit('story:bossIntro', this.chapter.id);
       this.bossManager.spawnBoss(
         this.bossConfig.id,
         this.bossConfig.x,
         this.bossConfig.y,
         (bx, by) => {
           this.missionManager.increment('defeat_boss', 1);
+          this.scene.events.emit('story:bossDefeated', this.chapter.id);
           this.spawnFragmentReward(bx, by + 55);
         }
       );

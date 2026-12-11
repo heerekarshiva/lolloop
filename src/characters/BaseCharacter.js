@@ -297,8 +297,22 @@ export default class BaseCharacter extends Phaser.GameObjects.Container {
       }
     }
 
-    // Subtle emotion aura pulse
+    // Subtle emotion aura pulse + trailing movement sparkle FX
     const pulse = 1 + Math.sin(this.animClock * 0.8) * 0.08;
     this.auraRing.setScale(pulse);
+
+    if ((speedX > 130 || Math.abs(this.body.velocity.y) > 180) && Math.random() < 0.28) {
+      const color = EMOTIONS[this.emotion]?.color || 0xffffff;
+      const trail = this.scene.add
+        .circle(this.x + (Math.random() - 0.5) * 14, this.y + (Math.random() - 0.5) * 14, 3.5, color, 0.75)
+        .setDepth(19);
+      this.scene.tweens.add({
+        targets: trail,
+        alpha: 0,
+        scale: 0.2,
+        duration: 240,
+        onComplete: () => trail.destroy()
+      });
+    }
   }
 }

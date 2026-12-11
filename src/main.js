@@ -4,6 +4,7 @@ import BootScene from './scenes/BootScene.js';
 import MainMenuScene from './scenes/MainMenuScene.js';
 import ModeSelectionScene from './scenes/ModeSelectionScene.js';
 import CharacterSelectionScene from './scenes/CharacterSelectionScene.js';
+import RoomLobbyScene from './scenes/RoomLobbyScene.js';
 import StoryModeScene from './scenes/StoryModeScene.js';
 import UnlimitedModeScene from './scenes/UnlimitedModeScene.js';
 import GameOverScene from './scenes/GameOverScene.js';
@@ -31,6 +32,7 @@ const config = {
     MainMenuScene,
     ModeSelectionScene,
     CharacterSelectionScene,
+    RoomLobbyScene,
     StoryModeScene,
     UnlimitedModeScene,
     GameOverScene,

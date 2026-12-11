@@ -2,8 +2,11 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <title>Emotion Monster — Three Monsters. Five Emotions. Endless Adventures.</title>
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>Emotion Monster — Story Mode • Unlimited Adventure • Online Co-op</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -12,7 +15,7 @@
     />
     <link rel="stylesheet" href="/src/styles/main.css" />
   </head>
-  <body>
+  <body data-emotion="happy">
     <div id="ambient-web-fx" aria-hidden="true">
       <div class="fx-orb fx-orb-1"></div>
       <div class="fx-orb fx-orb-2"></div>
@@ -22,6 +25,7 @@
 
     <div id="game-shell">
       <div id="game-container"></div>
+      <div id="room-dom-overlay" aria-live="polite"></div>
       <div id="web-fx-overlay" aria-hidden="true"></div>
     </div>
 

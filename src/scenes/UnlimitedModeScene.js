@@ -22,6 +22,7 @@ import BossManager from '../systems/BossManager.js';
 import GameHUD from '../ui/GameHUD.js';
 import PauseMenu from '../ui/PauseMenu.js';
 import webFX from '../systems/WebFXManager.js';
+import socketMultiplayer from '../multiplayer/SocketMultiplayer.js';
 
 const ENDLESS_CHALLENGES = [
   { id: 'crystals', label: 'Collect 6 Emotion Crystals', target: 6 },
@@ -37,6 +38,7 @@ export default class UnlimitedModeScene extends Phaser.Scene {
 
   init(data) {
     this.view = data?.view || 'menu';
+    this.isOnline = Boolean(data?.online);
   }
 
   create() {
@@ -295,7 +297,29 @@ export default class UnlimitedModeScene extends Phaser.Scene {
     this.challengeIdx = 0;
     this.assignChallenge(0);
 
-    this.events.on('emotion:changed', (emoId) => this.hud.updateEmotionHighlight(emoId));
+    this.events.on('emotion:changed', (emoId) => {
+      this.hud.updateEmotionHighlight(emoId);
+      if (this.isOnline && socketMultiplayer.role === 'p1') {
+        socketMultiplayer.sendEmotion(emoId);
+      }
+    });
+
+    if (this.isOnline) {
+      this.unsubOnline = socketMultiplayer.on((ev, payload) => {
+        if (ev === 'p1_emotion' && payload?.emotion && socketMultiplayer.role !== 'p1') {
+          this.emotionManager.setEmotion(payload.emotion);
+        } else if (ev === 'state_sync' && payload?.state && socketMultiplayer.role === 'p1') {
+          const st = payload.state;
+          if (Math.hypot(this.player.x - st.x, this.player.y - st.y) > 12) {
+            this.player.setPosition(st.x, st.y);
+          }
+          this.player.body.setVelocity(st.vx, st.vy);
+          if (st.facing) this.player.setFacing(st.facing);
+        } else if (ev === 'partner_disconnected') {
+          this.showFloatingBanner('PARTNER DISCONNECTED — WAITING...', '#fb7185');
+        }
+      });
+    }
 
     this.events.on('unlimited:switchActivated', () => {
       this.scoreManager.addPickup('token', 80);
@@ -472,9 +496,24 @@ export default class UnlimitedModeScene extends Phaser.Scene {
 
     this.hud.updateAbility(this.abilityManager.getCooldownProgress());
     this.refreshHUD();
+
+    if (this.isOnline && socketMultiplayer.role === 'p2') {
+      this.netTick = (this.netTick || 0) + delta;
+      if (this.netTick >= 45) {
+        this.netTick = 0;
+        socketMultiplayer.sendStateSync({
+          x: this.player.x,
+          y: this.player.y,
+          vx: this.player.body.velocity.x,
+          vy: this.player.body.velocity.y,
+          facing: this.player.facing
+        });
+      }
+    }
   }
 
   cleanupScene() {
+    if (this.unsubOnline) this.unsubOnline();
     audioManager.stopBossAudio();
     audioManager.stopAmbience();
     if (this.environmentManager) this.environmentManager.destroy();

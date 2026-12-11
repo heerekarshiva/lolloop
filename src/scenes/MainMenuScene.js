@@ -15,7 +15,6 @@ export default class MainMenuScene extends Phaser.Scene {
     audioManager.setSceneToken(this.sceneToken);
     audioManager.stopBossAudio();
     audioManager.stopAmbience();
-    audioManager.playMusic('menu', this.sceneToken);
     webFX.setEmotionAura('happy');
 
     this.modal = null;
@@ -23,13 +22,27 @@ export default class MainMenuScene extends Phaser.Scene {
     // Scenic backdrop
     const bg = this.add.image(GAME_WIDTH / 2, GAME_HEIGHT / 2, 'bg_emotion_portal');
     bg.setScale(Math.max(GAME_WIDTH / bg.width, GAME_HEIGHT / bg.height));
-    this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, 0x070416, 0.52);
+    this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, 0x070416, 0.5);
+
+    // Subtle magical sparkle particles in background
+    this.sparkles = [];
+    for (let i = 0; i < 16; i++) {
+      const sp = this.add.circle(
+        Math.random() * GAME_WIDTH,
+        Math.random() * GAME_HEIGHT,
+        2 + Math.random() * 2.5,
+        i % 2 === 0 ? 0xfde047 : 0x38bdf8,
+        0.55
+      );
+      sp.vy = -12 - Math.random() * 16;
+      this.sparkles.push(sp);
+    }
 
     // Floating character trio showcase
     const trio = [
-      { id: 'bloby', x: 200, y: 475, delay: 0 },
-      { id: 'grumbo', x: 1080, y: 475, delay: 400 },
-      { id: 'zippy', x: 240, y: 210, delay: 200 }
+      { id: 'bloby', x: 185, y: 485, delay: 0 },
+      { id: 'grumbo', x: 1095, y: 485, delay: 400 },
+      { id: 'zippy', x: 225, y: 205, delay: 200 }
     ];
     trio.forEach((m) => {
       if (this.textures.exists(`portrait_${m.id}`)) {
@@ -48,9 +61,9 @@ export default class MainMenuScene extends Phaser.Scene {
 
     // Logo Title
     this.add
-      .text(GAME_WIDTH / 2, 108, 'EMOTION MONSTER', {
+      .text(GAME_WIDTH / 2, 92, 'EMOTION MONSTER', {
         fontFamily: 'Fredoka',
-        fontSize: '68px',
+        fontSize: '66px',
         color: '#fde047',
         stroke: '#3b0764',
         strokeThickness: 10
@@ -58,9 +71,9 @@ export default class MainMenuScene extends Phaser.Scene {
       .setOrigin(0.5);
 
     this.add
-      .text(GAME_WIDTH / 2, 166, 'Three Monsters. Five Emotions. Two Game Modes. Endless Adventures.', {
+      .text(GAME_WIDTH / 2, 150, 'Three Monsters. Five Emotions. Two Game Modes. Endless Adventures.', {
         fontFamily: 'Nunito',
-        fontSize: '19px',
+        fontSize: '18px',
         fontStyle: 'bold',
         color: '#e0f2fe'
       })
@@ -73,7 +86,7 @@ export default class MainMenuScene extends Phaser.Scene {
     this.add
       .text(
         GAME_WIDTH / 2,
-        208,
+        192,
         `Active Hero: ${hero.name} (${hero.abilityName})  •  Best Unlimited Score: ${uStats.highScore}`,
         {
           fontFamily: 'Nunito',
@@ -90,42 +103,45 @@ export default class MainMenuScene extends Phaser.Scene {
     const buttons = [
       {
         label: '📖 PLAY STORY MODE',
-        sub: '4 Chapters • Puzzles & Boss Battles',
+        sub: '4 Chapters • Restoring the Emotion Core',
         color: 0x7c3aed,
-        y: 282,
+        y: 262,
         cb: () => this.scene.start('StoryModeScene', { view: 'menu' })
       },
       {
         label: '♾ PLAY UNLIMITED MODE',
-        sub: 'Endless Worlds • High Scores & Mini-Bosses',
+        sub: 'Endless Procedural Worlds • High Scores & Mini-Bosses',
         color: 0x0284c7,
-        y: 364,
+        y: 340,
         cb: () => this.scene.start('UnlimitedModeScene', { view: 'menu' })
       },
       {
-        label: '🎮 CHOOSE MODE & CHARACTER',
-        sub: 'Compare Modes or Pick Bloby / Grumbo / Zippy',
+        label: '🌐 ONLINE CO-OP ROOM (SHARE LINK)',
+        sub: 'Create or Join a Room Link to Play Together Across 2 Devices',
         color: 0x16a34a,
-        y: 446,
-        cb: () => this.scene.start('ModeSelectionScene')
+        y: 418,
+        cb: () => this.scene.start('RoomLobbyScene', { action: 'menu' })
       }
     ];
 
     buttons.forEach((b) => this.makeBigBtn(GAME_WIDTH / 2, b.y, b.label, b.sub, b.color, b.cb));
 
-    // Secondary row: Character Select | Settings | Credits
-    this.makeSmallBtn(GAME_WIDTH / 2 - 190, 540, '👾 Characters', 0xdb2777, () => {
+    // Secondary row: Mode Compare | Characters | Settings | Credits
+    this.makeSmallBtn(GAME_WIDTH / 2 - 270, 514, '🎮 Modes', 0x6366f1, () => {
+      this.scene.start('ModeSelectionScene');
+    }, 165);
+    this.makeSmallBtn(GAME_WIDTH / 2 - 90, 514, '👾 Characters', 0xdb2777, () => {
       this.scene.start('CharacterSelectionScene', { returnTo: 'MainMenuScene' });
-    });
-    this.makeSmallBtn(GAME_WIDTH / 2, 540, '⚙ Settings', 0x475569, () => this.openSettings());
-    this.makeSmallBtn(GAME_WIDTH / 2 + 190, 540, '★ Credits', 0xd97706, () => this.openCredits());
+    }, 170);
+    this.makeSmallBtn(GAME_WIDTH / 2 + 90, 514, '⚙ Settings', 0x475569, () => this.openSettings(), 165);
+    this.makeSmallBtn(GAME_WIDTH / 2 + 270, 514, '★ Credits', 0xd97706, () => this.openCredits(), 165);
 
     // Footer control primer
     this.add
       .text(
         GAME_WIDTH / 2,
-        650,
-        'Dual-Player Co-op: Player 1 Controls Emotions (1-5 / Z-B)  •  Player 2 Moves & Uses Abilities (Arrows/WASD + Space/Shift/E)',
+        645,
+        'Dual-Player Co-op: Player 1 Controls Emotions (1–5 / Z–B)  •  Player 2 Moves & Uses Abilities (Arrows/WASD + Space/Shift/E)',
         {
           fontFamily: 'Nunito',
           fontSize: '14px',
@@ -138,15 +154,26 @@ export default class MainMenuScene extends Phaser.Scene {
       .setOrigin(0.5);
   }
 
+  update(_time, delta) {
+    const dt = delta / 1000;
+    for (const sp of this.sparkles) {
+      sp.y += sp.vy * dt;
+      if (sp.y < -10) {
+        sp.y = GAME_HEIGHT + 10;
+        sp.x = Math.random() * GAME_WIDTH;
+      }
+    }
+  }
+
   makeBigBtn(x, y, label, sub, color, onClick) {
     const bg = this.add
-      .rectangle(x, y, 470, 68, color, 0.95)
+      .rectangle(x, y, 490, 66, color, 0.95)
       .setStrokeStyle(3, 0xffffff, 0.45)
       .setInteractive({ useHandCursor: true });
     const title = this.add
       .text(x, y - 10, label, {
         fontFamily: 'Fredoka',
-        fontSize: '24px',
+        fontSize: '23px',
         color: '#ffffff'
       })
       .setOrigin(0.5);
@@ -172,12 +199,12 @@ export default class MainMenuScene extends Phaser.Scene {
     return { bg, title, subTxt };
   }
 
-  makeSmallBtn(x, y, label, color, onClick) {
+  makeSmallBtn(x, y, label, color, onClick, w = 170) {
     const bg = this.add
-      .rectangle(x, y, 170, 48, color, 0.94)
+      .rectangle(x, y, w, 48, color, 0.94)
       .setStrokeStyle(2, 0xffffff, 0.4)
       .setInteractive({ useHandCursor: true });
-    const txt = this.add
+    this.add
       .text(x, y, label, {
         fontFamily: 'Nunito',
         fontSize: '16px',
@@ -221,7 +248,7 @@ export default class MainMenuScene extends Phaser.Scene {
         -12,
         [
           'Original Characters: Bloby, Grumbo & Zippy',
-          'Engine: Phaser 3 + Vite + Web Audio Synthesizer',
+          'Engine: Phaser 3 + Vite + Socket.IO Online Rooms',
           'Game Design: Dual-Player Cooperative Platformer',
           'Story Mode: 4 Realms & The Lost Emotion Core',
           'Unlimited Adventure Mode: Endless Procedural Worlds',

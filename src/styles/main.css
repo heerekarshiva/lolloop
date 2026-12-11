@@ -1,11 +1,5 @@
 :root {
   --bg-deep: #0b081b;
-  --bg-mid: #161032;
-  --accent-happy: #ffd166;
-  --accent-angry: #ff4d6d;
-  --accent-scared: #a855f7;
-  --accent-sad: #38bdf8;
-  --accent-excited: #f59e0b;
   --glow-emotion: rgba(139, 92, 246, 0.45);
 }
 
@@ -27,14 +21,12 @@ body {
   color: #ffffff;
 }
 
-/* Web ambient special effects layer behind the Phaser canvas */
 #ambient-web-fx {
   position: fixed;
   inset: 0;
   pointer-events: none;
   z-index: 0;
   overflow: hidden;
-  transition: filter 0.6s ease;
 }
 
 .fx-orb {
@@ -43,45 +35,15 @@ body {
   filter: blur(80px);
   opacity: 0.45;
   animation: orbFloat 14s ease-in-out infinite alternate;
-  transition: background 0.8s ease;
 }
-
-.fx-orb-1 {
-  width: 44vw;
-  height: 44vw;
-  top: -12vw;
-  left: -10vw;
-  background: radial-gradient(circle, rgba(168, 85, 247, 0.7), transparent 70%);
-}
-
-.fx-orb-2 {
-  width: 40vw;
-  height: 40vw;
-  bottom: -14vw;
-  right: -8vw;
-  background: radial-gradient(circle, rgba(56, 189, 248, 0.6), transparent 70%);
-  animation-delay: -5s;
-}
-
-.fx-orb-3 {
-  width: 32vw;
-  height: 32vw;
-  top: 35%;
-  left: 42%;
-  background: radial-gradient(circle, rgba(255, 209, 102, 0.35), transparent 70%);
-  animation-delay: -9s;
-}
+.fx-orb-1 { width: 44vw; height: 44vw; top: -12vw; left: -10vw; background: radial-gradient(circle, rgba(168, 85, 247, 0.7), transparent 70%); }
+.fx-orb-2 { width: 40vw; height: 40vw; bottom: -14vw; right: -8vw; background: radial-gradient(circle, rgba(56, 189, 248, 0.6), transparent 70%); animation-delay: -5s; }
+.fx-orb-3 { width: 32vw; height: 32vw; top: 35%; left: 42%; background: radial-gradient(circle, rgba(255, 209, 102, 0.35), transparent 70%); animation-delay: -9s; }
 
 @keyframes orbFloat {
-  0% {
-    transform: translate(0, 0) scale(1);
-  }
-  50% {
-    transform: translate(3vw, -2vh) scale(1.08);
-  }
-  100% {
-    transform: translate(-2vw, 3vh) scale(0.95);
-  }
+  0% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(3vw, -2vh) scale(1.08); }
+  100% { transform: translate(-2vw, 3vh) scale(0.95); }
 }
 
 #fx-sparkle-layer {
@@ -91,36 +53,20 @@ body {
     radial-gradient(2px 2px at 15% 25%, rgba(255, 255, 255, 0.55), transparent),
     radial-gradient(2px 2px at 42% 68%, rgba(255, 209, 102, 0.55), transparent),
     radial-gradient(2.5px 2.5px at 78% 18%, rgba(56, 189, 248, 0.65), transparent),
-    radial-gradient(2px 2px at 88% 72%, rgba(244, 114, 182, 0.55), transparent),
-    radial-gradient(1.5px 1.5px at 28% 82%, rgba(255, 255, 255, 0.45), transparent);
+    radial-gradient(2px 2px at 88% 72%, rgba(244, 114, 182, 0.55), transparent);
   animation: twinkle 6s ease-in-out infinite alternate;
 }
 
 @keyframes twinkle {
-  0% {
-    opacity: 0.4;
-  }
-  100% {
-    opacity: 0.9;
-  }
+  0% { opacity: 0.4; }
+  100% { opacity: 0.9; }
 }
 
-/* Emotion-reactive ambient web glow */
-body[data-emotion="happy"] {
-  --glow-emotion: rgba(255, 209, 102, 0.6);
-}
-body[data-emotion="angry"] {
-  --glow-emotion: rgba(255, 77, 109, 0.65);
-}
-body[data-emotion="scared"] {
-  --glow-emotion: rgba(168, 85, 247, 0.62);
-}
-body[data-emotion="sad"] {
-  --glow-emotion: rgba(56, 189, 248, 0.6);
-}
-body[data-emotion="excited"] {
-  --glow-emotion: rgba(245, 158, 11, 0.65);
-}
+body[data-emotion="happy"] { --glow-emotion: rgba(255, 209, 102, 0.65); }
+body[data-emotion="angry"] { --glow-emotion: rgba(255, 77, 109, 0.68); }
+body[data-emotion="scared"] { --glow-emotion: rgba(168, 85, 247, 0.65); }
+body[data-emotion="sad"] { --glow-emotion: rgba(56, 189, 248, 0.65); }
+body[data-emotion="excited"] { --glow-emotion: rgba(245, 158, 11, 0.68); }
 
 #game-shell {
   position: relative;
@@ -142,10 +88,10 @@ body[data-emotion="excited"] {
   border-radius: 18px;
   overflow: hidden;
   box-shadow:
-    0 0 0 2px rgba(255, 255, 255, 0.12),
-    0 0 45px var(--glow-emotion),
-    0 25px 60px rgba(0, 0, 0, 0.7);
-  transition: box-shadow 0.35s ease, transform 0.15s ease;
+    0 0 0 2px rgba(255, 255, 255, 0.14),
+    0 0 48px var(--glow-emotion),
+    0 25px 60px rgba(0, 0, 0, 0.72);
+  transition: box-shadow 0.35s ease;
   background: #0a0718;
 }
 
@@ -156,7 +102,79 @@ body[data-emotion="excited"] {
   outline: none;
 }
 
-/* Web FX overlay for screen flashes, emotion ripples, shockwaves, and confetti */
+/* Clean centered overlay for copying shareable room link & typing 6-char room code */
+#room-dom-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  padding: 16px;
+}
+#room-dom-overlay.open {
+  display: flex;
+  pointer-events: auto;
+  background: rgba(6, 4, 18, 0.68);
+  backdrop-filter: blur(6px);
+}
+
+.room-card {
+  width: min(560px, 94vw);
+  background: rgba(16, 10, 40, 0.96);
+  border: 3px solid #a855f7;
+  border-radius: 20px;
+  padding: 22px 24px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.75);
+  text-align: center;
+}
+.room-card h2 {
+  font-family: 'Fredoka', sans-serif;
+  color: #fde047;
+  font-size: 28px;
+  margin-bottom: 6px;
+}
+.room-code-big {
+  font-family: 'Fredoka', sans-serif;
+  font-size: 38px;
+  letter-spacing: 8px;
+  color: #38bdf8;
+  margin: 8px 0;
+}
+.room-link-row {
+  display: flex;
+  gap: 8px;
+  margin: 10px 0;
+}
+.room-link-row input {
+  flex: 1;
+  user-select: text;
+  -webkit-user-select: text;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 2px solid #475569;
+  background: #09061a;
+  color: #e0f2fe;
+  font-size: 13px;
+  font-weight: 700;
+}
+.room-btn {
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-radius: 12px;
+  padding: 10px 16px;
+  font-family: 'Fredoka', sans-serif;
+  font-size: 15px;
+  color: #ffffff;
+  background: #334155;
+  cursor: pointer;
+}
+.room-btn.green { background: #16a34a; }
+.room-btn.blue { background: #0284c7; }
+.room-btn.purple { background: #7c3aed; }
+.room-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* Web FX overlay */
 #web-fx-overlay {
   position: fixed;
   inset: 0;
@@ -164,75 +182,42 @@ body[data-emotion="excited"] {
   z-index: 2;
   overflow: hidden;
 }
-
 .web-fx-ripple {
   position: absolute;
   width: 220px;
   height: 220px;
-  margin-left: -110px;
-  margin-top: -110px;
+  margin: -110px 0 0 -110px;
   border-radius: 50%;
   border: 3px solid currentColor;
   opacity: 0.85;
   animation: fxRipple 0.7s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
-
 @keyframes fxRipple {
-  0% {
-    transform: scale(0.2);
-    opacity: 0.9;
-  }
-  100% {
-    transform: scale(3.2);
-    opacity: 0;
-  }
+  0% { transform: scale(0.2); opacity: 0.9; }
+  100% { transform: scale(3.2); opacity: 0; }
 }
-
 .web-fx-flash {
   position: fixed;
   inset: 0;
   pointer-events: none;
   animation: fxFlash 0.4s ease-out forwards;
 }
-
 @keyframes fxFlash {
-  0% {
-    opacity: 0.42;
-  }
-  100% {
-    opacity: 0;
-  }
+  0% { opacity: 0.42; }
+  100% { opacity: 0; }
 }
-
 .web-fx-shake {
   animation: shellShake 0.32s cubic-bezier(0.36, 0.07, 0.19, 0.97);
 }
-
 @keyframes shellShake {
-  0%,
-  100% {
-    transform: translate3d(0, 0, 0);
-  }
-  20% {
-    transform: translate3d(-6px, 3px, 0);
-  }
-  40% {
-    transform: translate3d(6px, -4px, 0);
-  }
-  60% {
-    transform: translate3d(-4px, -2px, 0);
-  }
-  80% {
-    transform: translate3d(4px, 3px, 0);
-  }
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  20% { transform: translate3d(-6px, 3px, 0); }
+  40% { transform: translate3d(6px, -4px, 0); }
+  60% { transform: translate3d(-4px, -2px, 0); }
+  80% { transform: translate3d(4px, 3px, 0); }
 }
 
 @media (max-width: 768px) {
-  #game-shell {
-    padding: 0;
-  }
-  #game-container {
-    border-radius: 0;
-    box-shadow: none;
-  }
+  #game-shell { padding: 0; }
+  #game-container { border-radius: 0; box-shadow: none; }
 }

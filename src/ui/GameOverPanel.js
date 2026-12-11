@@ -12,22 +12,30 @@ export default class GameOverPanel {
       .rectangle(0, 0, 560, 440, 0x100926, 0.95)
       .setStrokeStyle(3, 0xff4d6d);
 
+    const isStory = stats.mode === 'story';
     const title = scene.add
-      .text(0, -172, stats.isNewHigh ? 'NEW HIGH SCORE!' : 'ADVENTURE ENDED', {
+      .text(0, -172, isStory ? `CHAPTER ${stats.chapterId || 1} FAILED` : stats.isNewHigh ? 'NEW HIGH SCORE!' : 'ADVENTURE ENDED', {
         fontFamily: 'Fredoka',
-        fontSize: '38px',
-        color: stats.isNewHigh ? '#fde047' : '#ff4d6d'
+        fontSize: '36px',
+        color: !isStory && stats.isNewHigh ? '#fde047' : '#ff4d6d'
       })
       .setOrigin(0.5);
 
-    const lines = [
-      `Final Score: ${stats.score}`,
-      `Best Personal Score: ${stats.bestScore}`,
-      `Distance Achieved: ${stats.distance} m`,
-      `Highest Stage Reached: Stage ${stats.stage}`,
-      `Total Collectibles: ${stats.collectibles}`,
-      `Challenges Completed: ${stats.challengesCompleted || 0}`
-    ];
+    const lines = isStory
+      ? [
+          `Chapter Reached: Chapter ${stats.chapterId || 1}`,
+          `Crystals Collected: ${stats.collectibles}`,
+          `Objectives Completed: ${stats.challengesCompleted || 0}`,
+          `Distance Travelled: ${stats.distance} m`
+        ]
+      : [
+          `Final Score: ${stats.score}`,
+          `Best Personal Score: ${stats.bestScore}`,
+          `Distance Achieved: ${stats.distance} m`,
+          `Highest Stage Reached: Stage ${stats.stage}`,
+          `Total Collectibles: ${stats.collectibles}`,
+          `Challenges Completed: ${stats.challengesCompleted || 0}`
+        ];
 
     const body = scene.add
       .text(0, -24, lines.join('\n'), {
@@ -40,7 +48,7 @@ export default class GameOverPanel {
       })
       .setOrigin(0.5);
 
-    const restartBtn = this.makeBtn(-125, 152, '↻ PLAY AGAIN', 0x22c55e, () => {
+    const restartBtn = this.makeBtn(-125, 152, isStory ? '↻ RETRY CHAPTER' : '↻ PLAY AGAIN', 0x22c55e, () => {
       audioManager.playUI('click');
       onRestart();
     });
