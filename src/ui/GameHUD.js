@@ -1,5 +1,6 @@
 import { EMOTIONS, EMOTION_ORDER, GAME_HEIGHT, GAME_WIDTH } from '../config/gameConfig.js';
 import audioManager from '../systems/AudioManager.js';
+import progressManager from '../systems/ProgressManager.js';
 
 /**
  * Clean, readable Gameplay HUD displaying:
@@ -10,13 +11,14 @@ import audioManager from '../systems/AudioManager.js';
  * - Pause button & Touch controls for mobile/tablet
  */
 export default class GameHUD {
-  constructor(scene, { mode, characterConfig, emotionManager, movementController, onPause }) {
+  constructor(scene, { mode, characterConfig, emotionManager, movementController, onPause, role = null }) {
     this.scene = scene;
     this.mode = mode;
     this.characterConfig = characterConfig;
     this.emotionManager = emotionManager;
     this.movementController = movementController;
     this.onPause = onPause;
+    this.role = role; // null = local co-op, 'p1' | 'p2' = online
 
     this.container = scene.add.container(0, 0).setScrollFactor(0).setDepth(100);
     this.emotionButtons = {};
@@ -128,7 +130,7 @@ export default class GameHUD {
       .setOrigin(0, 1)
       .setStrokeStyle(2, 0xffffff, 0.18);
     const p1Tag = s.add
-      .text(28, GAME_HEIGHT - 51, 'P1 EMOTIONS', {
+      .text(28, GAME_HEIGHT - 51, this.role === 'p2' ? 'P1 CHOOSES EMOTIONS' : 'P1 EMOTIONS', {
         fontFamily: 'Fredoka',
         fontSize: '12px',
         color: '#cbd5e1'
@@ -153,18 +155,25 @@ export default class GameHUD {
         })
         .setOrigin(0.5);
       pill.on('pointerdown', () => {
+        if (this.role === 'p2') return; // Body Master can't change emotions online
         this.emotionManager.setEmotion(emoId);
       });
+      if (this.role === 'p2') {
+        pill.setAlpha(0.45);
+        label.setAlpha(0.6);
+      }
       this.emotionButtons[emoId] = { pill, label, emo };
       this.container.add([pill, label]);
     });
 
     // Bottom-right P2 Movement Controls & Touch Pad
-    const p2Hint = s.add
+    const p2Hint = this.p2Hint = s.add
       .text(
         GAME_WIDTH - 20,
         GAME_HEIGHT - 18,
-        'P2: ◀ ▶ / AD Move  •  ▲ / Space Jump  •  Shift / E Ability',
+        this.role === 'p1'
+          ? 'You are P1 — Emotion Master (your partner moves the body)'
+          : 'P2: ◀ ▶ / AD Move  •  ▲ / Space Jump  •  Shift / E Ability',
         {
           fontFamily: 'Nunito',
           fontSize: '12px',
@@ -182,27 +191,45 @@ export default class GameHUD {
   }
 
   buildTouchControls() {
-    // Compact on-screen P2 buttons for touch devices (only shown if touch is primary or mobile width)
-    const isTouch = this.scene.sys.game.device.input.touch && window.innerWidth < 1024;
+    // Large multi-touch pad. Shown on every touch-capable device (phones AND tablets).
+    const isTouch = this.scene.sys.game.device.input.touch;
     if (!isTouch) return;
+    if (this.role === 'p1') return; // online Emotion Master has no body controls
 
     const s = this.scene;
-    const makePadBtn = (x, y, txt, action) => {
+    const scale = progressManager.getSettings().buttonScale || 1;
+    const R = 40 * scale;
+    // hide the keyboard hint on touch screens; it only wastes space
+    this.p2Hint?.setVisible(false);
+
+    const makePadBtn = (x, y, txt, action, radius = R, color = 0x38bdf8) => {
       const bg = s.add
-        .circle(x, y, 28, 0x0f172a, 0.7)
-        .setStrokeStyle(2, 0x38bdf8)
+        .circle(x, y, radius, 0x0f172a, 0.62)
+        .setStrokeStyle(3, color, 0.9)
         .setInteractive();
-      const label = s.add.text(x, y, txt, { fontSize: '20px', color: '#ffffff' }).setOrigin(0.5);
-      bg.on('pointerdown', () => this.movementController.setTouchInput(action, true));
-      bg.on('pointerup', () => this.movementController.setTouchInput(action, false));
-      bg.on('pointerout', () => this.movementController.setTouchInput(action, false));
+      const label = s.add.text(x, y, txt, { fontSize: `${Math.round(radius * 0.8)}px`, color: '#ffffff' }).setOrigin(0.5);
+      const press = (e) => {
+        this.movementController.setTouchInput(action, true);
+        bg.setFillStyle(color, 0.45);
+        if (e && e.event && e.event.cancelable) e.event.preventDefault?.();
+      };
+      const release = () => {
+        this.movementController.setTouchInput(action, false);
+        bg.setFillStyle(0x0f172a, 0.62);
+      };
+      bg.on('pointerdown', press);
+      bg.on('pointerup', release);
+      bg.on('pointerout', release);
+      bg.on('pointerupoutside', release);
       this.container.add([bg, label]);
     };
 
-    makePadBtn(GAME_WIDTH - 210, GAME_HEIGHT - 88, '◀', 'left');
-    makePadBtn(GAME_WIDTH - 140, GAME_HEIGHT - 88, '▶', 'right');
-    makePadBtn(GAME_WIDTH - 70, GAME_HEIGHT - 140, '▲', 'jump');
-    makePadBtn(GAME_WIDTH - 70, GAME_HEIGHT - 74, '⚡', 'ability');
+    const Y = GAME_HEIGHT - 150;
+    makePadBtn(100, Y, '◀', 'left');
+    makePadBtn(100 + R * 2.5, Y, '▶', 'right');
+    makePadBtn(GAME_WIDTH - 100, Y, '▲', 'jump', R * 1.15, 0x4ade80);
+    makePadBtn(GAME_WIDTH - 100 - R * 2.6, Y + 18, '⚡', 'ability', R * 0.9, 0xfde047);
+    makePadBtn(GAME_WIDTH - 100 - R * 4.6, Y + 28, '⤓', 'crouch', R * 0.75, 0xf472b6);
   }
 
   updateEmotionHighlight(activeId) {

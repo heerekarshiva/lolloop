@@ -1,5 +1,4 @@
 import crypto from 'node:crypto';
-import AuthoritativeGameEngine from '../game-state/AuthoritativeGameEngine.js';
 
 const ROOM_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ROOM_TTL_MS = 1000 * 60 * 15; // 15 min idle expiration
@@ -36,16 +35,11 @@ export default class RoomManager {
           socketId,
           token: tokenP1,
           connected: true,
+          ready: true,
           disconnectedAt: null
         },
         p2: null
       },
-      engine: new AuthoritativeGameEngine({
-        characterId,
-        skinId,
-        worldId,
-        levelNum
-      }),
       tickTimer: null
     };
 
@@ -78,6 +72,14 @@ export default class RoomManager {
       }
     }
 
+    // A disconnected seat in a lobby that has not started can be taken over
+    if (room.status === 'waiting') {
+      for (const r of ['p1', 'p2']) {
+        const sl = room.players[r];
+        if (sl && !sl.connected && Date.now() - (sl.disconnectedAt || 0) > 3000) room.players[r] = null;
+      }
+    }
+
     // Assign open slot (2-player limit)
     if (!room.players.p1) {
       const token = crypto.randomUUID();
@@ -86,7 +88,7 @@ export default class RoomManager {
     }
     if (!room.players.p2) {
       const token = crypto.randomUUID();
-      room.players.p2 = { role: 'p2', socketId, token, connected: true, disconnectedAt: null };
+      room.players.p2 = { role: 'p2', socketId, token, connected: true, ready: false, disconnectedAt: null };
       return { room, role: 'p2', token, reconnected: false };
     }
 
@@ -126,6 +128,24 @@ export default class RoomManager {
     return { room, role };
   }
 
+  // Player deliberately leaves: free the slot so a new player can join
+  handleLeave(socketId) {
+    const found = this.getRoomBySocket(socketId);
+    if (!found) return null;
+    const { room, role } = found;
+    if (role === 'p2') {
+      room.players.p2 = null;
+    } else if (room.players.p2) {
+      // host left: promote nothing, mark disconnected; room expires if nobody returns
+      room.players.p1.connected = false;
+      room.players.p1.socketId = null;
+    } else {
+      this.destroyRoom(room.code);
+    }
+    if (room.status !== 'waiting') room.status = 'waiting';
+    return { room, role };
+  }
+
   cleanupExpiredRooms() {
     const now = Date.now();
     for (const [code, room] of this.rooms.entries()) {
@@ -159,7 +179,8 @@ export default class RoomManager {
       worldId: room.worldId,
       levelNum: room.levelNum,
       p1Connected: Boolean(room.players.p1?.connected),
-      p2Connected: Boolean(room.players.p2?.connected)
+      p2Connected: Boolean(room.players.p2?.connected),
+      p2Ready: Boolean(room.players.p2?.ready)
     };
   }
 }

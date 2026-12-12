@@ -14,10 +14,25 @@ export default class GameOverPanel {
 
     const isStory = stats.mode === 'story';
     const title = scene.add
-      .text(0, -172, isStory ? `CHAPTER ${stats.chapterId || 1} FAILED` : stats.isNewHigh ? 'NEW HIGH SCORE!' : 'ADVENTURE ENDED', {
+      .text(0, -172, isStory ? 'SKILL ISSUE DETECTED' : stats.isNewHigh ? 'NEW HIGH SCORE!' : 'ADVENTURE ENDED', {
         fontFamily: 'Fredoka',
         fontSize: '36px',
         color: !isStory && stats.isNewHigh ? '#fde047' : '#ff4d6d'
+      })
+      .setOrigin(0.5);
+
+    // Funny monster reaction
+    const heroId = (scene.registry && scene.registry.get('heroId')) || null;
+    const key = ['bloby', 'grumbo', 'zippy'].map((i) => `portrait_${i}`).find((k) => k === `portrait_${heroId}`) || 'portrait_bloby';
+    let react = null;
+    if (scene.textures.exists(key)) {
+      react = scene.add.image(0, -118, key).setDisplaySize(84, 84).setTint(0xffb4b4);
+      scene.tweens.add({ targets: react, angle: { from: -9, to: 9 }, duration: 110, yoyo: true, repeat: -1 });
+      scene.tweens.add({ targets: react, y: -126, duration: 420, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    }
+    const quip = scene.add
+      .text(0, -62, isStory ? '“NAHHH! That was personal.”' : '“Skill issue detected.”', {
+        fontFamily: 'Fredoka', fontSize: '18px', color: '#fecdd3'
       })
       .setOrigin(0.5);
 
@@ -38,12 +53,12 @@ export default class GameOverPanel {
         ];
 
     const body = scene.add
-      .text(0, -24, lines.join('\n'), {
+      .text(0, 16, lines.join('\n'), {
         fontFamily: 'Nunito',
-        fontSize: '21px',
+        fontSize: '18px',
         fontStyle: 'bold',
         color: '#f1f5f9',
-        lineSpacing: 10,
+        lineSpacing: 7,
         align: 'center'
       })
       .setOrigin(0.5);
@@ -57,7 +72,8 @@ export default class GameOverPanel {
       onMainMenu();
     });
 
-    this.container.add([card, title, body, restartBtn, menuBtn]);
+    this.container.add([card, title, quip, body, restartBtn, menuBtn]);
+    if (react) this.container.add(react);
   }
 
   makeBtn(x, y, text, color, cb) {

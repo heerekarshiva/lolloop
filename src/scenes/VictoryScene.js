@@ -39,7 +39,7 @@ export default class VictoryScene extends Phaser.Scene {
     });
 
     this.add
-      .text(GAME_WIDTH / 2, 64, 'EMOTIONIA RESTORED!', {
+      .text(GAME_WIDTH / 2, 64, 'SANITY RESTORED!', {
         fontFamily: 'Fredoka',
         fontSize: '52px',
         color: '#fde047',

@@ -1,17 +1,19 @@
 import { GAME_HEIGHT, GAME_WIDTH } from '../config/gameConfig.js';
 import audioManager from '../systems/AudioManager.js';
-import AudioSettings from './AudioSettings.js';
+import appShell from './AppShell.js';
 
 /**
  * In-game Pause Menu overlay:
  * Resume, Restart, Audio Settings, Controls, Main Menu.
  */
 export default class PauseMenu {
-  constructor(scene, { onResume, onRestart, onMainMenu }) {
+  constructor(scene, { onResume, onRestart, onMainMenu, onPauseChange }) {
     this.scene = scene;
     this.onResume = onResume;
     this.onRestart = onRestart;
     this.onMainMenu = onMainMenu;
+    this.onPauseChange = onPauseChange;
+    this.frozen = false;
     this.isOpen = false;
     this.subPanel = null;
 
@@ -45,8 +47,8 @@ export default class PauseMenu {
     const buttons = [
       { label: '▶ Resume', color: 0x22c55e, cb: () => this.close() },
       { label: '↻ Restart', color: 0x3b82f6, cb: () => this.trigger(this.onRestart) },
-      { label: '🔊 Audio Settings', color: 0x8b5cf6, cb: () => this.openAudioSettings() },
-      { label: '🎮 Controls', color: 0xf59e0b, cb: () => this.openControls() },
+      { label: '⚙ Settings', color: 0x8b5cf6, cb: () => appShell.openSettings() },
+      { label: '🎮 How to Play', color: 0xf59e0b, cb: () => appShell.openHowToPlay() },
       { label: '🏠 Main Menu', color: 0xef4444, cb: () => this.trigger(this.onMainMenu) }
     ];
 
@@ -72,30 +74,56 @@ export default class PauseMenu {
     });
   }
 
-  open() {
-    if (this.isOpen) return;
-    this.isOpen = true;
-    this.container.setVisible(true);
-    this.scene.physics.world.pause();
+  /** Freeze EVERYTHING in the scene: physics, timers, tweens, animations, audio. */
+  freeze() {
+    if (this.frozen) return;
+    this.frozen = true;
+    const sc = this.scene;
+    sc.physics.world.pause();
+    sc.time.paused = true;
+    sc.tweens.pauseAll();
+    sc.anims.pauseAll();
     audioManager.pauseAll();
   }
 
-  close() {
+  unfreeze() {
+    if (!this.frozen) return;
+    this.frozen = false;
+    const sc = this.scene;
+    sc.physics.world.resume();
+    sc.time.paused = false;
+    sc.tweens.resumeAll();
+    sc.anims.resumeAll();
+    audioManager.resumeAll();
+  }
+
+  /** local=false when the partner paused (online): no echo back */
+  open(local = true) {
+    if (this.isOpen) return;
+    this.isOpen = true;
+    this.container.setVisible(true);
+    this.freeze();
+    if (local && this.onPauseChange) this.onPauseChange(true);
+  }
+
+  close(local = true) {
     if (!this.isOpen) return;
     this.closeSubPanel();
+    appShell.close();
     this.isOpen = false;
     this.container.setVisible(false);
-    this.scene.physics.world.resume();
-    audioManager.resumeAll();
+    this.unfreeze();
+    if (local && this.onPauseChange) this.onPauseChange(false);
     if (this.onResume) this.onResume();
   }
 
+  /** Leave the pause menu because the scene is about to restart / change */
   trigger(cb) {
     this.closeSubPanel();
+    appShell.close();
     this.isOpen = false;
     this.container.setVisible(false);
-    this.scene.physics.world.resume();
-    audioManager.resumeAll();
+    this.unfreeze();
     if (cb) cb();
   }
 
@@ -104,15 +132,6 @@ export default class PauseMenu {
       this.subPanel.destroy();
       this.subPanel = null;
     }
-  }
-
-  openAudioSettings() {
-    this.closeSubPanel();
-    this.subPanel = new AudioSettings(this.scene, GAME_WIDTH / 2, GAME_HEIGHT / 2, {
-      depth: 250,
-      allowReset: false,
-      onClose: () => this.closeSubPanel()
-    });
   }
 
   openControls() {

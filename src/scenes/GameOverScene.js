@@ -2,6 +2,9 @@ import Phaser from 'phaser';
 import { GAME_HEIGHT, GAME_WIDTH } from '../config/gameConfig.js';
 import audioManager from '../systems/AudioManager.js';
 import GameOverPanel from '../ui/GameOverPanel.js';
+import socketMultiplayer from '../multiplayer/SocketMultiplayer.js';
+import progressManager from '../systems/ProgressManager.js';
+import appShell from '../ui/AppShell.js';
 
 export default class GameOverScene extends Phaser.Scene {
   constructor() {
@@ -25,6 +28,8 @@ export default class GameOverScene extends Phaser.Scene {
 
   create() {
     this.sceneToken = `gameover_${Date.now()}`;
+    appShell.onGameplayEnd();
+    this.registry.set('heroId', progressManager.getSelectedCharacter());
     audioManager.setSceneToken(this.sceneToken);
     audioManager.stopBossAudio();
     audioManager.stopAmbience();
@@ -34,8 +39,8 @@ export default class GameOverScene extends Phaser.Scene {
     bg.setScale(Math.max(GAME_WIDTH / bg.width, GAME_HEIGHT / bg.height));
     this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, 0x050210, 0.72);
 
-    new GameOverPanel(this, GAME_WIDTH / 2, GAME_HEIGHT / 2, this.stats, {
-      onRestart: () => {
+    const online = this.stats.online && socketMultiplayer.mode === 'online';
+    const doRestart = () => {
         if (this.stats.mode === 'story') {
           this.scene.start('StoryModeScene', {
             view: 'play',
@@ -48,8 +53,32 @@ export default class GameOverScene extends Phaser.Scene {
             online: this.stats.online
           });
         }
+    };
+    const doHome = () => {
+      if (online) socketMultiplayer.leaveRoom();
+      this.scene.start('MainMenuScene');
+    };
+    if (online) {
+      this.unsub = socketMultiplayer.on((ev, p) => {
+        if (ev !== 'net_event') return;
+        if (p?.type === 'restart') doRestart();
+        else if (p?.type === 'home') {
+          appShell.toast('Your partner left the game.');
+          doHome();
+        }
+      });
+      this.events.once('shutdown', () => this.unsub && this.unsub());
+    }
+
+    new GameOverPanel(this, GAME_WIDTH / 2, GAME_HEIGHT / 2, this.stats, {
+      onRestart: () => {
+        if (online) socketMultiplayer.sendEvent('restart', {});
+        doRestart();
       },
-      onMainMenu: () => this.scene.start('MainMenuScene')
+      onMainMenu: () => {
+        if (online) socketMultiplayer.sendEvent('home', {});
+        doHome();
+      }
     });
   }
 }

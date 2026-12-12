@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { CHARACTERS, EMOTIONS } from '../config/gameConfig.js';
+import progressManager from '../systems/ProgressManager.js';
 import audioManager from '../systems/AudioManager.js';
 
 /**
@@ -297,11 +298,20 @@ export default class BaseCharacter extends Phaser.GameObjects.Container {
       }
     }
 
+    // crouch squash (visual only; hitbox unchanged so collisions stay stable)
+    const targetSY = this.isCrouching ? 0.72 : 1;
+    const targetSX = this.isCrouching ? 1.14 : 1;
+    this.visual.scaleY += (targetSY - this.visual.scaleY) * 0.3;
+    this.visual.scaleX += (targetSX - this.visual.scaleX) * 0.3;
+    if (this.isCrouching) this.visual.y += 8;
+
     // Subtle emotion aura pulse + trailing movement sparkle FX
     const pulse = 1 + Math.sin(this.animClock * 0.8) * 0.08;
     this.auraRing.setScale(pulse);
 
-    if ((speedX > 130 || Math.abs(this.body.velocity.y) > 180) && Math.random() < 0.28) {
+    const q = progressManager.getSettings().quality;
+    const trailChance = q === 'low' ? 0 : q === 'high' ? 0.28 : 0.12;
+    if ((speedX > 130 || Math.abs(this.body.velocity.y) > 180) && Math.random() < trailChance) {
       const color = EMOTIONS[this.emotion]?.color || 0xffffff;
       const trail = this.scene.add
         .circle(this.x + (Math.random() - 0.5) * 14, this.y + (Math.random() - 0.5) * 14, 3.5, color, 0.75)

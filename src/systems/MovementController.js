@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import progressManager from './ProgressManager.js';
 
 /**
  * Player 2 – Movement Controller
@@ -16,6 +17,7 @@ export default class MovementController {
       left: Phaser.Input.Keyboard.KeyCodes.A,
       right: Phaser.Input.Keyboard.KeyCodes.D,
       up: Phaser.Input.Keyboard.KeyCodes.W,
+      down: Phaser.Input.Keyboard.KeyCodes.S,
       space: Phaser.Input.Keyboard.KeyCodes.SPACE,
       shift: Phaser.Input.Keyboard.KeyCodes.SHIFT,
       enter: Phaser.Input.Keyboard.KeyCodes.ENTER,
@@ -27,7 +29,8 @@ export default class MovementController {
       left: false,
       right: false,
       jumpPressed: false,
-      abilityPressed: false
+      abilityPressed: false,
+      crouch: false
     };
 
     this.coyoteTimer = 0;
@@ -41,6 +44,7 @@ export default class MovementController {
     if (action === 'right') this.touchState.right = active;
     if (action === 'jump' && active) this.touchState.jumpPressed = true;
     if (action === 'ability' && active) this.touchState.abilityPressed = true;
+    if (action === 'crouch') this.touchState.crouch = active;
   }
 
   update(delta) {
@@ -72,7 +76,8 @@ export default class MovementController {
 
     if (!this.character.isDashing) {
       const targetVx = targetDir * stats.speed * (this.character.speedMultiplier || 1);
-      const accel = grounded ? stats.accel : stats.accel * 0.72;
+      const sens = progressManager.getSettings().sensitivity || 1;
+      const accel = (grounded ? stats.accel : stats.accel * 0.72) * sens;
       const vx = body.velocity.x;
       if (vx < targetVx) {
         body.setVelocityX(Math.min(targetVx, vx + accel * dt));
@@ -83,6 +88,11 @@ export default class MovementController {
         this.character.setFacing(targetDir);
       }
     }
+
+    // crouch (S / Down / touch): slows the monster slightly and shrinks the squash pose
+    const crouching = this.cursors.down?.isDown || this.keys.down?.isDown || this.touchState.crouch;
+    this.character.isCrouching = Boolean(crouching && grounded);
+    if (this.character.isCrouching) body.setVelocityX(body.velocity.x * 0.86);
 
     const jumpJustPressed =
       Phaser.Input.Keyboard.JustDown(this.cursors.up) ||

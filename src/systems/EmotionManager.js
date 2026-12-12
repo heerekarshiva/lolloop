@@ -41,6 +41,7 @@ export default class EmotionManager {
   }
 
   setEmotion(emotionId) {
+    if (this.remoteOnly) return false; // online Body Master cannot change emotions
     if (!EMOTIONS[emotionId]) return false;
     if (emotionId === this.currentEmotion) return false;
 
@@ -49,6 +50,15 @@ export default class EmotionManager {
     this.lastChangeAt = now;
 
     this.applyEmotion(emotionId, false);
+    return true;
+  }
+
+  /** Emotion chosen by the partner (online). Bypasses the local-lock and does not echo back. */
+  applyRemote(emotionId) {
+    if (!EMOTIONS[emotionId] || emotionId === this.currentEmotion) return false;
+    this.fromRemote = true;
+    this.applyEmotion(emotionId, false);
+    this.fromRemote = false;
     return true;
   }
 
@@ -74,7 +84,7 @@ export default class EmotionManager {
       );
     }
 
-    this.scene.events.emit('emotion:changed', emotionId, cfg);
+    this.scene.events.emit('emotion:changed', emotionId, cfg, Boolean(this.fromRemote));
   }
 
   update() {

@@ -121,9 +121,9 @@ export default class RoomLobbyScene extends Phaser.Scene {
     if (!res?.ok) {
       this.openOverlay(`
         <div class="room-card">
-          <h2 style="color:#fb7185;">SERVER NOT CONNECTED</h2>
-          <p style="color:#cbd5e1;font-size:14px;margin:10px 0;">${res?.error || 'Could not reach Socket.IO server.'}</p>
-          <p style="color:#fde047;font-size:13px;margin-bottom:14px;">Run <code>npm run server</code> to enable 2-device online rooms, or play Local Co-op anytime!</p>
+          <h2 style="color:#fb7185;">COULDN’T CREATE A ROOM</h2>
+          <p style="color:#cbd5e1;font-size:14px;margin:10px 0;">${res?.error || 'The multiplayer server could not be reached.'}</p>
+          <p style="color:#fde047;font-size:13px;margin-bottom:14px;">Check your internet connection and retry. You can also play Local Co-op on one device anytime!</p>
           <div style="display:flex;gap:10px;justify-content:center;">
             <button class="room-btn green" id="rl-retry">↻ Retry</button>
             <button class="room-btn" id="rl-cancel">← Back</button>
@@ -173,7 +173,13 @@ export default class RoomLobbyScene extends Phaser.Scene {
         return;
       }
       this.renderWaitingView();
+      if (socketMultiplayer.role === 'p2') socketMultiplayer.setReady(true);
     };
+
+    if (prefillCode && !this.autoJoined) {
+      this.autoJoined = true;
+      setTimeout(() => document.getElementById('rl-join-go')?.click(), 250);
+    }
 
     document.getElementById('rl-join-back').onclick = () => {
       audioManager.playUI('back');
@@ -199,6 +205,8 @@ export default class RoomLobbyScene extends Phaser.Scene {
     const isLocalhost = ['localhost', '127.0.0.1'].includes(window.location.hostname);
     const hero = CHARACTERS[meta.characterId] || CHARACTERS.bloby;
     const bothConnected = meta.p1Connected && meta.p2Connected;
+    const isP1 = socketMultiplayer.role === 'p1';
+    const canStart = bothConnected && meta.p2Ready;
 
     this.openOverlay(`
       <div class="room-card">
@@ -241,21 +249,27 @@ export default class RoomLobbyScene extends Phaser.Scene {
               <div style="font-size:12px;color:#cbd5e1;">Your Role: <b>${socketMultiplayer.role === 'p1' ? 'P1 Emotions' : 'P2 Movement'}</b></div>
             </div>
           </div>
-          <select id="rl-mode-sel" class="room-btn" style="font-size:13px;">
+          <select id="rl-mode-sel" class="room-btn" style="font-size:13px;" ${socketMultiplayer.role === 'p1' ? '' : 'disabled'}>
             <option value="story_1" ${meta.worldId === 'story' && meta.levelNum === 1 ? 'selected' : ''}>Story: Ch.1 Fantasy Island</option>
             <option value="story_2" ${meta.worldId === 'story' && meta.levelNum === 2 ? 'selected' : ''}>Story: Ch.2 Candy Chaos</option>
             <option value="story_3" ${meta.worldId === 'story' && meta.levelNum === 3 ? 'selected' : ''}>Story: Ch.3 Lava Volcano</option>
             <option value="story_4" ${meta.worldId === 'story' && meta.levelNum === 4 ? 'selected' : ''}>Story: Ch.4 Sleeping Forest</option>
-            <option value="unlimited_1" ${meta.worldId === 'unlimited' ? 'selected' : ''}>Unlimited Adventure Mode</option>
           </select>
         </div>
 
         <div id="lobby-err" style="color:#fb7185;font-size:12px;min-height:16px;"></div>
 
         <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
-          <button class="room-btn green" id="rl-start" ${bothConnected ? '' : 'disabled'}>
-            ${bothConnected ? '▶ START GAME TOGETHER' : '⏳ Waiting for Player 2...'}
-          </button>
+          ${
+            isP1
+              ? `<button class="room-btn green" id="rl-start" ${canStart ? '' : 'disabled'}>
+                  ${!bothConnected ? '⏳ Waiting for Player 2...' : !meta.p2Ready ? '⏳ Waiting for Player 2 to be ready...' : '▶ START GAME TOGETHER'}
+                </button>`
+              : `<button class="room-btn ${meta.p2Ready ? 'blue' : 'green'}" id="rl-ready">
+                  ${meta.p2Ready ? '✔ READY — tap to un-ready' : '✋ I’M READY'}
+                </button>
+                <div style="width:100%;font-size:12px;color:#bae6fd;">Waiting for Player 1 to start the game…</div>`
+          }
           <button class="room-btn" id="rl-leave">Leave Room</button>
         </div>
       </div>
@@ -277,8 +291,12 @@ export default class RoomLobbyScene extends Phaser.Scene {
       socketMultiplayer.selectWorldLevel(w, Number(n));
     };
 
-    document.getElementById('rl-start').onclick = () => {
-      if (!bothConnected) return;
+    const readyBtn = document.getElementById('rl-ready');
+    if (readyBtn) readyBtn.onclick = () => socketMultiplayer.setReady(!meta.p2Ready);
+
+    const startBtn = document.getElementById('rl-start');
+    if (startBtn) startBtn.onclick = () => {
+      if (!canStart) return;
       const [w, n] = document.getElementById('rl-mode-sel').value.split('_');
       socketMultiplayer.startGame({
         characterId: meta.characterId,

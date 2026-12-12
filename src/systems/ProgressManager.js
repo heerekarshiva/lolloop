@@ -20,14 +20,17 @@ const DEFAULT_SAVE = {
   },
   audio: {
     master: 0.8,
-    music: 0.0, // Unwanted background music disabled by default per user preference
+    music: 0.0,
     sfx: 0.85,
     voice: 0.9,
     muted: false
   },
   settings: {
     webFx: true,
-    touchControls: 'auto'
+    touchControls: 'auto',
+    quality: 'medium', // 'low' | 'medium' | 'high'
+    sensitivity: 1.0, // 0.7 .. 1.4
+    buttonScale: 1.0 // 0.8 .. 1.35
   }
 };
 
@@ -35,10 +38,10 @@ function cloneDefaults() {
   return JSON.parse(JSON.stringify(DEFAULT_SAVE));
 }
 
-function clamp01(value, fallback) {
+function clamp(value, min, max, fallback) {
   const num = Number(value);
   if (!Number.isFinite(num)) return fallback;
-  return Math.min(1, Math.max(0, num));
+  return Math.min(max, Math.max(min, num));
 }
 
 function sanitizeSave(raw) {
@@ -90,10 +93,10 @@ function sanitizeSave(raw) {
   }
 
   if (raw.audio && typeof raw.audio === 'object') {
-    base.audio.master = clamp01(raw.audio.master, base.audio.master);
-    base.audio.music = clamp01(raw.audio.music, base.audio.music);
-    base.audio.sfx = clamp01(raw.audio.sfx, base.audio.sfx);
-    base.audio.voice = clamp01(raw.audio.voice, base.audio.voice);
+    base.audio.master = clamp(raw.audio.master, 0, 1, base.audio.master);
+    base.audio.music = clamp(raw.audio.music, 0, 1, base.audio.music);
+    base.audio.sfx = clamp(raw.audio.sfx, 0, 1, base.audio.sfx);
+    base.audio.voice = clamp(raw.audio.voice, 0, 1, base.audio.voice);
     base.audio.muted = Boolean(raw.audio.muted);
   }
 
@@ -102,6 +105,11 @@ function sanitizeSave(raw) {
     if (['auto', 'on', 'off'].includes(raw.settings.touchControls)) {
       base.settings.touchControls = raw.settings.touchControls;
     }
+    if (['low', 'medium', 'high'].includes(raw.settings.quality)) {
+      base.settings.quality = raw.settings.quality;
+    }
+    base.settings.sensitivity = clamp(raw.settings.sensitivity, 0.7, 1.4, 1.0);
+    base.settings.buttonScale = clamp(raw.settings.buttonScale, 0.8, 1.35, 1.0);
   }
 
   return base;
@@ -169,7 +177,7 @@ class ProgressManager {
   }
 
   updateSettings(partial) {
-    this.data.settings = { ...this.data.settings, ...partial };
+    this.data.settings = sanitizeSave({ settings: { ...this.data.settings, ...partial } }).settings;
     this.save();
   }
 
@@ -223,8 +231,10 @@ class ProgressManager {
 
   resetProgress() {
     const preservedAudio = { ...this.data.audio };
+    const preservedSettings = { ...this.data.settings };
     this.data = cloneDefaults();
     this.data.audio = preservedAudio;
+    this.data.settings = preservedSettings;
     this.save();
   }
 }

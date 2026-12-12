@@ -4,6 +4,7 @@ import audioManager from '../systems/AudioManager.js';
 import progressManager from '../systems/ProgressManager.js';
 import webFX from '../systems/WebFXManager.js';
 import AudioSettings from '../ui/AudioSettings.js';
+import appShell from '../ui/AppShell.js';
 
 export default class MainMenuScene extends Phaser.Scene {
   constructor() {
@@ -18,6 +19,7 @@ export default class MainMenuScene extends Phaser.Scene {
     webFX.setEmotionAura('happy');
 
     this.modal = null;
+    appShell.onGameplayEnd();
 
     // Scenic backdrop
     const bg = this.add.image(GAME_WIDTH / 2, GAME_HEIGHT / 2, 'bg_emotion_portal');
@@ -71,7 +73,7 @@ export default class MainMenuScene extends Phaser.Scene {
       .setOrigin(0.5);
 
     this.add
-      .text(GAME_WIDTH / 2, 150, 'Three Monsters. Five Emotions. Two Game Modes. Endless Adventures.', {
+      .text(GAME_WIDTH / 2, 150, 'Welcome to the CRINGEVERSE — two players, one monster, zero chill.', {
         fontFamily: 'Nunito',
         fontSize: '18px',
         fontStyle: 'bold',
@@ -133,14 +135,16 @@ export default class MainMenuScene extends Phaser.Scene {
     this.makeSmallBtn(GAME_WIDTH / 2 - 90, 514, '👾 Characters', 0xdb2777, () => {
       this.scene.start('CharacterSelectionScene', { returnTo: 'MainMenuScene' });
     }, 170);
-    this.makeSmallBtn(GAME_WIDTH / 2 + 90, 514, '⚙ Settings', 0x475569, () => this.openSettings(), 165);
-    this.makeSmallBtn(GAME_WIDTH / 2 + 270, 514, '★ Credits', 0xd97706, () => this.openCredits(), 165);
+    this.makeSmallBtn(GAME_WIDTH / 2 + 90, 514, '⚙ Settings', 0x475569, () => appShell.openSettings(), 165);
+    this.makeSmallBtn(GAME_WIDTH / 2 + 270, 514, '⛶ Fullscreen', 0xd97706, () => appShell.toggleFullscreen(), 165);
+    this.makeSmallBtn(GAME_WIDTH / 2 - 90, 574, '❓ How to Play', 0x0ea5e9, () => appShell.openHowToPlay(), 170);
+    this.makeSmallBtn(GAME_WIDTH / 2 + 90, 574, '★ About / Contact', 0xa855f7, () => appShell.openAbout(), 170);
 
     // Footer control primer
     this.add
       .text(
         GAME_WIDTH / 2,
-        645,
+        650,
         'Dual-Player Co-op: Player 1 Controls Emotions (1–5 / Z–B)  •  Player 2 Moves & Uses Abilities (Arrows/WASD + Space/Shift/E)',
         {
           fontFamily: 'Nunito',

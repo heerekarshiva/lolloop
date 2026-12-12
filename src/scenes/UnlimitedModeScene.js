@@ -23,6 +23,7 @@ import GameHUD from '../ui/GameHUD.js';
 import PauseMenu from '../ui/PauseMenu.js';
 import webFX from '../systems/WebFXManager.js';
 import socketMultiplayer from '../multiplayer/SocketMultiplayer.js';
+import appShell from '../ui/AppShell.js';
 
 const ENDLESS_CHALLENGES = [
   { id: 'crystals', label: 'Collect 6 Emotion Crystals', target: 6 },
@@ -38,18 +39,24 @@ export default class UnlimitedModeScene extends Phaser.Scene {
 
   init(data) {
     this.view = data?.view || 'menu';
-    this.isOnline = Boolean(data?.online);
+    // Unlimited uses random procedural levels that can't be mirrored exactly on two devices,
+    // so online rooms run the deterministic Story chapters instead.
+    this.isOnline = false;
   }
 
   create() {
     this.sceneToken = `unlimited_${this.view}_${Date.now()}`;
     audioManager.setSceneToken(this.sceneToken);
     audioManager.stopBossAudio();
+    this.cleaned = false;
     this.events.once('shutdown', () => this.cleanupScene());
+    this.events.once('destroy', () => this.cleanupScene());
 
     if (this.view === 'menu') {
+      appShell.onGameplayEnd();
       this.createUnlimitedMenu();
     } else {
+      appShell.onGameplayStart();
       this.createUnlimitedGameplay();
     }
   }
@@ -513,6 +520,13 @@ export default class UnlimitedModeScene extends Phaser.Scene {
   }
 
   cleanupScene() {
+    if (this.cleaned) return;
+    this.cleaned = true;
+    try {
+      this.pauseMenu?.unfreeze?.();
+      this.time.paused = false;
+    } catch {}
+    ['emotion:changed', 'unlimited:switchActivated', 'unlimited:stageUp', 'player:damaged', 'player:healed'].forEach((e) => this.events.off(e));
     if (this.unsubOnline) this.unsubOnline();
     audioManager.stopBossAudio();
     audioManager.stopAmbience();

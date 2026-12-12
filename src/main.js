@@ -9,9 +9,14 @@ import StoryModeScene from './scenes/StoryModeScene.js';
 import UnlimitedModeScene from './scenes/UnlimitedModeScene.js';
 import GameOverScene from './scenes/GameOverScene.js';
 import VictoryScene from './scenes/VictoryScene.js';
+import appShell from './ui/AppShell.js';
 
 const config = {
   type: Phaser.AUTO,
+  input: { activePointers: 4 }, // multi-touch: move + jump + emotion at once
+  disableContextMenu: true,
+  render: { powerPreference: 'high-performance', batchSize: 2048, roundPixels: true },
+  fps: { target: 60, smoothStep: true },
   parent: 'game-container',
   width: GAME_WIDTH,
   height: GAME_HEIGHT,
@@ -41,4 +46,6 @@ const config = {
 };
 
 const game = new Phaser.Game(config);
+window.__emGame = game;
+appShell.init(game);
 export default game;
