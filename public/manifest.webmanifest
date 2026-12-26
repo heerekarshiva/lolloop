@@ -1,0 +1,9 @@
+{
+  "name": "Sandveil",
+  "short_name": "Last Run",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0d0b09",
+  "theme_color": "#0d0b09"
+}
